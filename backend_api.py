@@ -1083,19 +1083,68 @@ def _run_reader_multimodal_ask(req: ReaderAskRequest) -> Dict[str, Any]:
         except Exception:
             page_text = ""
 
+    # 构造确定性可溯源证据清单 [S1], [S2], ...（零额外 API 成本，直接返回给前端可点击回跳核验）
+    sources: List[Dict[str, Any]] = []
+    prompt_source_blocks: List[str] = []
+
+    def _extract_page_num(text_label: str) -> Optional[int]:
+        m = re.search(r"(?:page|p\.?|第)\s*(\d+)", str(text_label or ""), flags=re.IGNORECASE)
+        return int(m.group(1)) if m else None
+
+    def _add_source(kind: str, label: str, page_num: Optional[int], snippet: str, prompt_body: str, score: Optional[float] = None) -> str:
+        sid = f"S{len(sources) + 1}"
+        sources.append({
+            "id": sid,
+            "kind": kind,
+            "label": label,
+            "page": page_num,
+            "score": score,
+            "snippet": snippet,
+        })
+        prompt_source_blocks.append(f"[{sid}] ({label})\n{prompt_body}")
+        return sid
+
+    if req.crop_image_data and str(req.crop_image_data).startswith("data:image/"):
+        crop_label = f"第 {req.page} 页框选截图" if req.page else "用户附带截图"
+        _add_source("crop", crop_label, req.page, "用户框选/附带的高清多模态原图（已直接输入视觉模型）", "（见附带的多模态原图）")
+
+    if req.selected_text and req.selected_text.strip():
+        sel_clean = req.selected_text.strip()
+        sel_label = f"第 {req.page} 页划选原文" if req.page else "用户划选原文"
+        _add_source("selection", sel_label, req.page, sel_clean[:260], sel_clean[:4000])
+
+    if page_text:
+        _add_source("page", f"第 {req.page} 页正文文本层", req.page, page_text[:260], page_text)
+
     # 局部同书检索：补充上下文符号/定义（毫秒级，不触发外网检索）
-    local_snippets: List[str] = []
     search_seed = (req.question or req.selected_text or "").strip()
     if search_seed:
         try:
-            hits = rag_engine.search(query=search_seed[:400], top_k=3, candidate_k=10, doc_filter=doc_path.name)
+            hits = rag_engine.search(query=search_seed[:400], top_k=4, candidate_k=12, doc_filter=doc_path.name)
             for h in hits or []:
                 t = (h.get("text") or "").strip()
-                if t:
-                    loc = h.get("location_label") or ""
-                    local_snippets.append(f"[{loc}] {t[:600]}")
+                if not t:
+                    continue
+                loc = (h.get("location_label") or h.get("page_or_slide") or "同书相关切片").strip()
+                hit_page = _extract_page_num(loc)
+                raw_score = h.get("score")
+                score_val = round(float(raw_score), 3) if isinstance(raw_score, (int, float)) else None
+                _add_source("rag", f"同书切片 · {loc}", hit_page, t[:280], t[:700], score=score_val)
         except Exception:
             pass
+
+    if req.pinned_notes:
+        note_lines = []
+        for n in req.pinned_notes[-12:]:
+            nt = str(n.get("text") or "").strip()
+            if not nt:
+                continue
+            np = n.get("page")
+            prefix = f"[P.{np}] " if np else ""
+            note_lines.append(f"- {prefix}{nt[:260]}")
+        if note_lines:
+            joined_notes = "\n".join(note_lines)
+            _add_source("state", "随书沉淀状态记忆", None, joined_notes[:260], joined_notes)
 
     use_fast = (req.model_mode or "fast").lower() == "fast" and bool(os.getenv("TRANSLATION_LLM_MODEL", "").strip())
     if use_fast:
@@ -1118,7 +1167,7 @@ def _run_reader_multimodal_ask(req: ReaderAskRequest) -> Dict[str, Any]:
         "核心铁律（严禁违背）：\n"
         "1. 【第一性原理校验，禁止主观臆断】：涉及任何数学不等式、取值范围、符号正负、物理/会计恒等式（如量纲与口径一致性），必须先从定义与公理严格推导核验，绝不可凭直觉或模糊印象随口断定；若无法严格证成，必须如实说明而非猜测。\n"
         "2. 【口径一致与代码零编造】：正文推导、符号约定与代码示例必须前后口径完全一致；输出代码或工具函数时，严禁凭印象编造不确定的函数名/语法，并必须显式校验缺失值、样本量与分母为零等边界条件。\n"
-        "3. 【严禁越权定调与混淆出处】：严格区分「当前页/同书切片中的原文依据」与「补充背景/稳健性替代方案」；不得把替代方法主观定调为“唯一首选”，未在材料中出现的拓展内容须以「补充说明：」标出。\n"
+        "3. 【确定来源标注，严禁混淆出处】：凡依据下方给定材料 [S1]、[S2]... 得出的结论，请在句末用对应编号如 [S1]、[S2] 明确标注出处；凡未在给定材料中出现、属于你自身知识的背景拓展或稳健性替代方案，必须以「补充说明：」明确标出，严禁伪造编号或把替代方案主观定调为“唯一首选”。\n"
         "4. 【多模态忠实辨识】：若附带局部截图（扫描件、公式或图表），优先忠实辨识图中真实符号、坐标轴与数值，模糊无法确认处如实指出，绝不臆造。\n"
         "5. 【表达规范】：先清晰讲清核心机制，再用标准 LaTeX（行内 $...$，独立公式 $$...$$）展开严谨推导，精炼直击要点。"
     )
@@ -1129,23 +1178,8 @@ def _run_reader_multimodal_ask(req: ReaderAskRequest) -> Dict[str, Any]:
     if (req.topic_mode or "").upper() == "SWITCH":
         header_line += "\n（提示：用户刚跨章节翻页至新主题，请优先聚焦当前章节与页面内容）"
     context_parts = [header_line]
-    if req.pinned_notes:
-        note_lines = []
-        for n in req.pinned_notes[-12:]:
-            nt = str(n.get("text") or "").strip()
-            if not nt:
-                continue
-            np = n.get("page")
-            prefix = f"[P.{np}] " if np else ""
-            note_lines.append(f"- {prefix}{nt[:260]}")
-        if note_lines:
-            context_parts.append("【本书已沉淀的符号与核心状态记忆】：\n" + "\n".join(note_lines))
-    if req.selected_text:
-        context_parts.append(f"【用户选中原文】：\n{req.selected_text.strip()[:4000]}")
-    if page_text:
-        context_parts.append(f"【本页文本层参考】：\n{page_text}")
-    if local_snippets:
-        context_parts.append("【同文档相关背景切片】：\n" + "\n\n".join(local_snippets))
+    if prompt_source_blocks:
+        context_parts.append("【可引用确定来源清单（请用 [S1]/[S2]... 标注依据）】：\n\n" + "\n\n".join(prompt_source_blocks))
     user_q = (req.question or "").strip() or (
         "请仔细识别图中内容（若是扫描件/公式/图表，请先还原关键文字与公式），并清晰解释其含义、推导逻辑与核心结论。"
         if req.crop_image_data
@@ -1184,6 +1218,7 @@ def _run_reader_multimodal_ask(req: ReaderAskRequest) -> Dict[str, Any]:
         "model": model_name,
         "page": req.page,
         "has_image": bool(req.crop_image_data),
+        "sources": sources,
     }
 
 

@@ -141,6 +141,7 @@
       s = s.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
       s = s.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
       s = s.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
+      s = s.replace(/\[(S\d+)\]/g, '<button type="button" class="reader-cite-badge" data-sid="$1" title="点击定位并核验来源 [$1]">[$1]</button>');
       return s;
     };
 
@@ -1241,12 +1242,66 @@
     return `<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;padding-top:6px;border-top:1px dashed #e2e8f0;">${parts.join('')}</div>`;
   }
 
+  function renderSourcesDetails(sources) {
+    if (!Array.isArray(sources) || !sources.length) return '';
+    const kindIcon = {
+      crop: '✂️',
+      selection: '📝',
+      page: '📄',
+      rag: '🔎',
+      state: '📌',
+    };
+    const cardsHtml = sources
+      .map((s) => {
+        const sid = escapeHtml(s.id || 'S?');
+        const icon = kindIcon[s.kind] || '📄';
+        const label = escapeHtml(s.label || '文档依据');
+        const scoreTag = typeof s.score === 'number' ? `<span style="color:#64748b;font-weight:500;">(相关度 ${s.score.toFixed(2)})</span>` : '';
+        const pageBtn = s.page
+          ? `<button type="button" class="reader-chip-btn reader-msg-page-jump" data-page="${s.page}" style="padding:1px 6px;font-size:0.66rem;">📍 跳至 P.${s.page}</button>`
+          : '';
+        return `
+          <div class="reader-source-card" data-sid="${sid}" data-page="${s.page || ''}">
+            <div class="reader-source-card-head">
+              <span><strong style="color:#184c43;">[${sid}]</strong> ${icon} ${label} ${scoreTag}</span>
+              ${pageBtn}
+            </div>
+            <div class="reader-source-card-snippet">${escapeHtml(s.snippet || '')}</div>
+          </div>
+        `;
+      })
+      .join('');
+    return `
+      <details class="reader-sources-details">
+        <summary>📚 本次确定参考来源（${sources.length} 项 · 点击展开核验原文）</summary>
+        <div class="reader-sources-list">${cardsHtml}</div>
+      </details>
+    `;
+  }
+
   function bindMsgPageJumps(containerEl) {
     if (!containerEl) return;
     containerEl.querySelectorAll('.reader-msg-page-jump').forEach((btn) => {
       btn.addEventListener('click', () => {
         const p = parseInt(btn.getAttribute('data-page') || '0', 10);
         if (p > 0 && state.mode === 'pdf') scrollToPdfPage(p, true);
+      });
+    });
+    containerEl.querySelectorAll('.reader-cite-badge').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sid = btn.getAttribute('data-sid');
+        if (!sid) return;
+        const details = containerEl.querySelector('.reader-sources-details');
+        if (details) details.open = true;
+        const card = containerEl.querySelector(`.reader-source-card[data-sid="${sid}"]`);
+        if (card) {
+          containerEl.querySelectorAll('.reader-source-card.highlight').forEach((el) => el.classList.remove('highlight'));
+          card.classList.add('highlight');
+          card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          const p = parseInt(card.getAttribute('data-page') || '0', 10);
+          if (p > 0 && state.mode === 'pdf') scrollToPdfPage(p, true);
+          setTimeout(() => card.classList.remove('highlight'), 2400);
+        }
       });
     });
     containerEl.querySelectorAll('.reader-msg-pin-state').forEach((btn) => {
@@ -1275,6 +1330,7 @@
       page: r.page || null,
       model: r.model || '',
       timestamp: r.timestamp || '',
+      sources: Array.isArray(r.sources) ? r.sources : [],
     }));
     if (!aiFeedEl) return;
     if (!state.history.length) {
@@ -1286,11 +1342,11 @@
     state.history.forEach((rec) => {
       const div = appendAiMessage(rec.role, rec.content, null, rec.role === 'user' ? rec.timestamp : null);
       if (div && rec.role === 'assistant') {
+        const srcHtml = renderSourcesDetails(rec.sources);
         const metaHtml = renderAiFooterMeta(rec.model, rec.page, rec.content, rec.timestamp);
-        if (metaHtml) {
-          div.insertAdjacentHTML('beforeend', metaHtml);
-          bindMsgPageJumps(div);
-        }
+        if (srcHtml) div.insertAdjacentHTML('beforeend', srcHtml);
+        if (metaHtml) div.insertAdjacentHTML('beforeend', metaHtml);
+        bindMsgPageJumps(div);
       }
     });
     aiFeedEl.scrollTop = aiFeedEl.scrollHeight;
@@ -1370,11 +1426,15 @@
       if (!resp.ok || res.status !== 'success') throw new Error(res.detail || `HTTP ${resp.status}`);
       const ans = (res.data && res.data.answer) || '';
       const modelName = (res.data && res.data.model) || '';
+      const sources = Array.isArray(res.data && res.data.sources) ? res.data.sources : [];
       const ansTs = formatReaderTime();
-      loadingDiv.innerHTML = renderBasicMarkdown(ans) + renderAiFooterMeta(modelName, askedPage, ans, ansTs);
+      loadingDiv.innerHTML =
+        renderBasicMarkdown(ans) +
+        renderSourcesDetails(sources) +
+        renderAiFooterMeta(modelName, askedPage, ans, ansTs);
       bindMsgPageJumps(loadingDiv);
-      state.history.push({ role: 'user', content: displayUser, page: askedPage, model: '', timestamp: userTs });
-      state.history.push({ role: 'assistant', content: ans, page: askedPage, model: modelName, timestamp: ansTs });
+      state.history.push({ role: 'user', content: displayUser, page: askedPage, model: '', timestamp: userTs, sources: [] });
+      state.history.push({ role: 'assistant', content: ans, page: askedPage, model: modelName, timestamp: ansTs, sources });
       saveDocChatHistory(askedFile, state.history);
       docState.lastAskedPage = askedPage;
       docState.lastAskedChapter = chapterPath;

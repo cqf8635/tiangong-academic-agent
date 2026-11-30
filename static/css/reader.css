@@ -916,6 +916,94 @@ mark.reader-search-hl {
   word-break: break-word;
 }
 
+/* 伴读回答行内 [S1] 溯源角标与可折叠来源证据卡 */
+.reader-cite-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #184c43;
+  background: #e6f4f1;
+  border: 1px solid #99d5c9;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin: 0 2px;
+  cursor: pointer;
+  vertical-align: baseline;
+  line-height: 1.35;
+  transition: all 0.14s ease;
+}
+
+.reader-cite-badge:hover {
+  background: #184c43;
+  color: #ffffff;
+  border-color: #184c43;
+}
+
+.reader-sources-details {
+  margin-top: 8px;
+  border: 1px solid #ccebe4;
+  background: #f5fbf9;
+  border-radius: 8px;
+  padding: 5px 9px;
+}
+
+.reader-sources-details summary {
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #184c43;
+  user-select: none;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.reader-sources-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.reader-sources-list {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.reader-source-card {
+  background: #ffffff;
+  border: 1px solid #dbe7e4;
+  border-radius: 7px;
+  padding: 6px 8px;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.reader-source-card.highlight {
+  border-color: #184c43;
+  box-shadow: 0 0 0 2px rgba(24, 76, 67, 0.2);
+  background: #f0fdf9;
+}
+
+.reader-source-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.reader-source-card-snippet {
+  font-size: 0.73rem;
+  line-height: 1.5;
+  color: #475569;
+  word-break: break-word;
+}
+
 .reader-text-drawer-head {
   padding: 6px 12px;
   background: #f8fafc;

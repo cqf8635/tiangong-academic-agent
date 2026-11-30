@@ -481,30 +481,57 @@ class TianGongRadarController {
       return `聚焦于「${primaryCat || "学术前沿"}」问题，探讨核心机制与推演模型。`;
     }
     const clean = summary.replace(/\s+/g, " ").trim();
-    const sentences = clean.match(/[^.!?]+[.!?]+/g) || [clean];
+
+    // 1. 先保护所有 LaTeX 数学公式，避免公式内的阶乘 !、小数点 . 或 ? 导致错误断句
+    const mathTokens = [];
+    const masked = clean.replace(
+      /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$[^$]+?(?<!\\)\$/g,
+      (m) => {
+        const idx = mathTokens.length;
+        mathTokens.push(m);
+        return `@@RMATH_${idx}@@`;
+      }
+    );
+    const restoreMath = (str) =>
+      str.replace(/@@RMATH_(\d+)@@/g, (_, idx) => mathTokens[Number(idx)] ?? "");
+
+    // 2. 仅在句末标点后紧跟空白或结尾时断句，避免截断公式或缩写
+    const rawSentences = masked.split(/(?<=[.!?])\s+/).filter(Boolean);
+    const sentences = (rawSentences.length ? rawSentences : [masked]).map((s) => restoreMath(s).trim());
+
+    // 3. 安全截断：绝不把 $...$ / \(...\) 数学公式拦腰截断
+    const safeTruncate = (text, maxLen = 280) => {
+      if (text.length <= maxLen) return text;
+      const mathRegex = /\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$[^$]+?(?<!\\)\$/g;
+      let cutAt = maxLen - 3;
+      let m;
+      while ((m = mathRegex.exec(text)) !== null) {
+        const start = m.index;
+        const end = start + m[0].length;
+        if (start < cutAt && end > cutAt) {
+          // 若截断点落入公式内部：公式不长就完整保留，否则退到公式之前截断
+          cutAt = end <= maxLen + 40 ? end : Math.max(0, start);
+          break;
+        }
+      }
+      return text.substring(0, cutAt).trimEnd() + "...";
+    };
+
     const actionKeywords = [
       "we present", "we propose", "we introduce", "we show", "we demonstrate",
       "we develop", "our goal is", "we compute", "in this paper we", "in this work, we",
       "in this work we", "this work presents", "this paper presents", "we investigate",
-      "we find", "our results show", "our results demonstrate", "we establish", 
+      "we find", "our results show", "our results demonstrate", "we establish",
       "we formulate", "we perform", "here we", "this paper explores", "this study",
       "we examine", "we design", "we construct", "to this end, we", "we analyze"
     ];
     for (const s of sentences) {
       const sLower = s.toLowerCase();
       if (actionKeywords.some((kw) => sLower.includes(kw))) {
-        let sent = s.trim();
-        if (sent.length > 280) {
-          sent = sent.substring(0, 277) + "...";
-        }
-        return sent;
+        return safeTruncate(s, 280);
       }
     }
-    let first = sentences[0].trim();
-    if (first.length > 280) {
-      first = first.substring(0, 277) + "...";
-    }
-    return first;
+    return safeTruncate(sentences[0], 280);
   }
 
   formatPublishedDate(publishedAt) {
