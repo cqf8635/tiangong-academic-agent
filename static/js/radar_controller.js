@@ -852,10 +852,9 @@ class TianGongRadarController {
             await window.createNewChat(sessionTitle);
           }
 
-          // 3. 检查是否开启【研讨联动自动纳卷入阁】
+          // 3. 检查是否开启【研讨联动自动纳卷入阁】：异步后台静默入库，不阻断首屏对话流（避免白屏干等）
           const autoIngestEnabled = this.autoIngestCheckbox ? this.autoIngestCheckbox.checked : true;
           if (autoIngestEnabled) {
-            // 异步后台静默入库，不阻断研讨流
             this.ingestPaper(paper, btnIngest, true);
           }
 
@@ -959,8 +958,8 @@ class TianGongRadarController {
    * 🌟 基于论文真实题名、摘要及华译要旨动态构建学术研讨指令（零关键词分支硬编码）
    */
   buildTargetedDiscussPrompt(paper, primaryCat, transBox) {
-    const title = (paper.title || "").trim();
-    const summary = (paper.summary || "").trim();
+    const title = (paper.title || "").replace(/\s+/g, " ").trim();
+    const summary = (paper.summary || "").replace(/\s+/g, " ").trim();
 
     // 1. 若此前已生成【AI 提要与精译】，读取大模型生成的中文题名与核心要旨 (优先从 DOM，其次从本地缓存)
     let zhTitle = "";
@@ -973,23 +972,36 @@ class TianGongRadarController {
     }
     if (!zhTitle && paper.paper_id) {
       try {
-        const cached = JSON.parse(localStorage.getItem(`radar_trans_${paper.paper_id}`) || "{}");
+        const cached = JSON.parse(
+          localStorage.getItem(`radar_trans_summary_${paper.paper_id}`) ||
+          localStorage.getItem(`radar_trans_${paper.paper_id}`) ||
+          "{}"
+        );
         if (cached.title_zh) zhTitle = cached.title_zh;
         if (cached.thesis_zh) zhThesis = cached.thesis_zh;
       } catch (e) {}
     }
 
-    // 2. 完全依据论文自身题名、摘要与核心要旨构造通用深度研读指令，不依赖任何学科词硬编码
-    let prompt = `羽若，请重点研读这篇天工雷达学术论文：\n《${title}》(arXiv:${paper.paper_id}，所属学科：${primaryCat})`;
+    // 2. 按系统化科研精读框架构建研讨指令（覆盖核心思想、问题、方法细节、理论依据、过去vs现在策略、未来方向 + 严格证据边界）
+    let prompt = `羽若，请重点精读并系统拆解这篇天工雷达学术论文：\n《${title}》(arXiv:${paper.paper_id}，所属学科：${primaryCat})`;
     if (zhTitle) {
       prompt += `\n【题名华译】：${zhTitle}`;
     }
     if (zhThesis) {
       prompt += `\n【核心要旨】：${zhThesis}`;
     } else if (summary) {
-      prompt += `\n【核心摘要】：\n${summary}`;
+      prompt += `\n【核心摘要】：${summary}`;
     }
-    prompt += `\n\n请紧密围绕《${zhTitle || title}》的核心科学问题与摘要内容，深入推导其核心数理模型、控制方程与关键机理构造，剖析其相较于已有方法的本质突破点，并评估其学术创新价值与适用边界！`;
+    prompt +=
+      `\n\n请优先结合已入库全文（若尚未获取全文请先明确说明），按以下结构完整梳理全篇核心与技术细节：\n` +
+      `1. 【核心思想】：本文最本质的科学洞察与主旨是什么？\n` +
+      `2. 【要做什么】：针对什么具体研究痛点，试图解决什么核心问题？\n` +
+      `3. 【过去的策略】：既有研究与经典方法是如何处理的，存在哪些关键瓶颈与局限？\n` +
+      `4. 【现在的策略与怎么做】：本文提出了什么新策略，核心方法、数理模型、控制方程与关键步骤是如何设计的？\n` +
+      `5. 【理论依据】：支撑该方法成立的底层物理/数学/理论依据与前提假设是什么？\n` +
+      `6. 【全篇细节与技术处理】：重点展开全文中的关键参数设置、实验/数值计算与数据处理细节、核心定量结果与稳健性检验；\n` +
+      `7. 【局限与未来方向】：当前策略的适用边界在哪里，未来有哪些值得延伸的研究方向与改进思路？\n` +
+      `（要求：严格依据原文与实证材料，凡已获取材料中未披露的具体数值或推导细节请如实标注“原文未披露/需核对正文”，严禁凭印象脑补。）`;
     return prompt;
   }
 
