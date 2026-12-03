@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>竹知静思 · 多智能体科研研讨空间</title>
-  <link rel="stylesheet" href="css/style.css?v=20261203_inkwash_v17">
-  <link rel="stylesheet" href="css/radar_yunshan.css?v=20261203_inkwash_v17">
-  <link rel="stylesheet" href="css/reader.css?v=20261203_inkwash_v17">
+  <link rel="stylesheet" href="css/style.css?v=20261203_inkwash_v19">
+  <link rel="stylesheet" href="css/radar_yunshan.css?v=20261203_inkwash_v19">
+  <link rel="stylesheet" href="css/reader.css?v=20261203_inkwash_v19">
   <!-- KaTeX for Beautiful LaTeX Math Equations -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -831,7 +831,14 @@
       </div>
       <div class="settings-modal-body">
         <div class="settings-section">
-          <div class="settings-section-title">🤖 大模型与翻译模型配置</div>
+          <div class="settings-section-title" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span>🤖 大模型与翻译模型配置</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="settings-models-fetch-status" style="font-size:0.72rem;color:#52615b;font-weight:500;"></span>
+              <button type="button" class="action-btn-mini" id="btn-fetch-models" title="请求当前接口的 /models 自动识别可用模型列表">🔄 识别可用模型</button>
+            </div>
+          </div>
+          <datalist id="settings-available-models"></datalist>
           <div class="settings-grid">
             <label class="settings-field">
               <span>主接口地址 (OPENAI_BASE_URL)</span>
@@ -843,15 +850,27 @@
             </label>
             <label class="settings-field">
               <span>主研讨模型 (OPENAI_MODEL)</span>
-              <input type="text" id="cfg-OPENAI_MODEL" placeholder="如 gemini-4-neon" />
+              <div class="settings-model-combo">
+                <select class="settings-model-select" id="sel-OPENAI_MODEL" data-target="cfg-OPENAI_MODEL" data-allow-empty="0" style="display:none;"></select>
+                <input type="text" id="cfg-OPENAI_MODEL" list="settings-available-models" autocomplete="off" placeholder="如 gemini-4-neon" />
+                <button type="button" class="action-btn-mini btn-toggle-model-input" data-target="OPENAI_MODEL" title="切换下拉选择 / 手动输入" style="display:none;">✏️</button>
+              </div>
             </label>
             <label class="settings-field">
               <span>备选回退模型 (OPENAI_FALLBACK_MODEL)</span>
-              <input type="text" id="cfg-OPENAI_FALLBACK_MODEL" placeholder="可选：规划/超时回退快模型" />
+              <div class="settings-model-combo">
+                <select class="settings-model-select" id="sel-OPENAI_FALLBACK_MODEL" data-target="cfg-OPENAI_FALLBACK_MODEL" data-allow-empty="1" style="display:none;"></select>
+                <input type="text" id="cfg-OPENAI_FALLBACK_MODEL" list="settings-available-models" autocomplete="off" placeholder="可选：规划/超时回退快模型" />
+                <button type="button" class="action-btn-mini btn-toggle-model-input" data-target="OPENAI_FALLBACK_MODEL" title="切换下拉选择 / 手动输入" style="display:none;">✏️</button>
+              </div>
             </label>
             <label class="settings-field">
               <span>专用翻译模型 (TRANSLATION_LLM_MODEL)</span>
-              <input type="text" id="cfg-TRANSLATION_LLM_MODEL" placeholder="如 gemini-3.8-flash（留空沿用主模型）" />
+              <div class="settings-model-combo">
+                <select class="settings-model-select" id="sel-TRANSLATION_LLM_MODEL" data-target="cfg-TRANSLATION_LLM_MODEL" data-allow-empty="1" style="display:none;"></select>
+                <input type="text" id="cfg-TRANSLATION_LLM_MODEL" list="settings-available-models" autocomplete="off" placeholder="留空沿用主模型" />
+                <button type="button" class="action-btn-mini btn-toggle-model-input" data-target="TRANSLATION_LLM_MODEL" title="切换下拉选择 / 手动输入" style="display:none;">✏️</button>
+              </div>
             </label>
             <label class="settings-field">
               <span>大模型调用超时秒数 (LLM_TIMEOUT)</span>
@@ -914,7 +933,7 @@
   <script src="js/digital_avatar_engine.js?v=20261126_v2"></script>
   <script src="js/app.js?v=20261203_v3"></script>
   <script src="js/radar_controller.js?v=20261203_v3"></script>
-  <script src="js/settings_controller.js?v=20261126_v2"></script>
+  <script src="js/settings_controller.js?v=20261203_v6"></script>
   <script src="js/reader_controller.js?v=20261203_v4"></script>
 </body>
 </html>

@@ -265,6 +265,11 @@ class DownloadModelRequest(BaseModel):
     hf_endpoint: Optional[str] = None
 
 
+class FetchModelsRequest(BaseModel):
+    base_url: Optional[str] = None
+    api_key: Optional[str] = None
+
+
 @app.get("/api/settings/env")
 async def get_env_settings(request: Request):
     _require_localhost(request)
@@ -318,6 +323,64 @@ async def update_env_settings(req: UpdateEnvSettingsRequest, request: Request):
         "model_name": get_default_llm_model(),
         "models_status": _check_local_models_status(),
     }
+
+
+@app.post("/api/settings/models")
+async def fetch_available_llm_models(req: FetchModelsRequest, request: Request):
+    """代理请求兼容 OpenAI 协议的 /models 接口，自动识别当前 API 可用模型列表。"""
+    _require_localhost(request)
+    env_map = _read_env_file_map(ENV_PATH)
+    base_url = (req.base_url or "").strip() or env_map.get("OPENAI_BASE_URL") or os.environ.get("OPENAI_BASE_URL", "")
+    api_key = (req.api_key or "").strip() or env_map.get("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY", "")
+    base_url = base_url.strip().rstrip("/")
+    if not base_url:
+        raise HTTPException(status_code=400, detail="请先填写主接口地址 (OPENAI_BASE_URL)")
+    if not api_key:
+        raise HTTPException(status_code=400, detail="请先配置主 API Key (OPENAI_API_KEY)")
+
+    endpoint = base_url if base_url.endswith("/models") else f"{base_url}/models"
+    try:
+        import requests as _req
+        resp = await asyncio.to_thread(
+            _req.get,
+            endpoint,
+            headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+            timeout=12,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"连接模型接口失败: {exc}")
+
+    if resp.status_code >= 400:
+        snippet = (resp.text or "")[:180].strip()
+        raise HTTPException(status_code=502, detail=f"接口返回 HTTP {resp.status_code}: {snippet or '无法读取模型列表'}")
+
+    try:
+        payload = resp.json()
+    except Exception:
+        raise HTTPException(status_code=502, detail="接口未返回合法的 JSON 模型列表")
+
+    raw_items = []
+    if isinstance(payload, dict):
+        if isinstance(payload.get("data"), list):
+            raw_items = payload["data"]
+        elif isinstance(payload.get("models"), list):
+            raw_items = payload["models"]
+    elif isinstance(payload, list):
+        raw_items = payload
+
+    seen = set()
+    models: List[str] = []
+    for item in raw_items:
+        mid = ""
+        if isinstance(item, dict):
+            mid = str(item.get("id") or item.get("name") or item.get("model") or "").strip()
+        elif isinstance(item, str):
+            mid = item.strip()
+        if mid and mid not in seen:
+            seen.add(mid)
+            models.append(mid)
+    models.sort(key=lambda s: s.lower())
+    return {"ok": True, "models": models, "count": len(models), "endpoint": endpoint}
 
 
 @app.post("/api/settings/models/download")

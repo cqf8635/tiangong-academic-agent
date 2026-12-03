@@ -9,6 +9,9 @@
   const btnCancel = document.getElementById('btn-cancel-settings');
   const btnSave = document.getElementById('btn-save-settings');
   const btnDownloadAll = document.getElementById('btn-download-all-models');
+  const btnFetchModels = document.getElementById('btn-fetch-models');
+  const modelsFetchStatusEl = document.getElementById('settings-models-fetch-status');
+  const modelsDatalistEl = document.getElementById('settings-available-models');
   const envPathEl = document.getElementById('settings-env-path');
   const modelsListEl = document.getElementById('settings-models-list');
   const downloadLogEl = document.getElementById('settings-download-log');
@@ -64,6 +67,133 @@
     });
   }
 
+  const MODEL_FIELD_KEYS = ['OPENAI_MODEL', 'OPENAI_FALLBACK_MODEL', 'TRANSLATION_LLM_MODEL'];
+  let discoveredModels = [];
+
+  function setModelComboMode(key, useSelect) {
+    const sel = document.getElementById(`sel-${key}`);
+    const inp = document.getElementById(`cfg-${key}`);
+    const toggleBtn = document.querySelector(`.btn-toggle-model-input[data-target="${key}"]`);
+    if (!sel || !inp) return;
+    const canSelect = useSelect && discoveredModels.length > 0;
+    sel.style.display = canSelect ? 'block' : 'none';
+    inp.style.display = canSelect ? 'none' : 'block';
+    if (toggleBtn) {
+      toggleBtn.style.display = discoveredModels.length > 0 ? 'inline-flex' : 'none';
+      toggleBtn.textContent = canSelect ? '✏️' : '▾';
+      toggleBtn.title = canSelect ? '切换为手动输入自定义模型' : '切换回下拉列表选择';
+    }
+  }
+
+  function populateModelSelects(models) {
+    discoveredModels = Array.isArray(models) ? models : [];
+    MODEL_FIELD_KEYS.forEach((key) => {
+      const sel = document.getElementById(`sel-${key}`);
+      const inp = document.getElementById(`cfg-${key}`);
+      if (!sel || !inp) return;
+      const curVal = (inp.value || '').trim();
+      const allowEmpty = sel.getAttribute('data-allow-empty') === '1';
+
+      sel.innerHTML = '';
+      if (allowEmpty) {
+        const emptyOpt = document.createElement('option');
+        emptyOpt.value = '';
+        emptyOpt.textContent = key === 'TRANSLATION_LLM_MODEL' ? '（留空：沿用主研讨模型）' : '（留空：不单独配置）';
+        sel.appendChild(emptyOpt);
+      }
+      if (curVal && !discoveredModels.includes(curVal)) {
+        const curOpt = document.createElement('option');
+        curOpt.value = curVal;
+        curOpt.textContent = `${curVal}（当前已配置）`;
+        sel.appendChild(curOpt);
+      }
+      discoveredModels.forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        opt.textContent = m;
+        sel.appendChild(opt);
+      });
+      const customOpt = document.createElement('option');
+      customOpt.value = '__CUSTOM__';
+      customOpt.textContent = '✏️ 手动输入其他模型名...';
+      sel.appendChild(customOpt);
+
+      sel.value = curVal;
+      setModelComboMode(key, discoveredModels.length > 0);
+    });
+  }
+
+  MODEL_FIELD_KEYS.forEach((key) => {
+    const sel = document.getElementById(`sel-${key}`);
+    const inp = document.getElementById(`cfg-${key}`);
+    const toggleBtn = document.querySelector(`.btn-toggle-model-input[data-target="${key}"]`);
+    if (sel && inp) {
+      sel.addEventListener('change', () => {
+        if (sel.value === '__CUSTOM__') {
+          setModelComboMode(key, false);
+          inp.focus();
+        } else {
+          inp.value = sel.value;
+        }
+      });
+    }
+    if (toggleBtn && sel && inp) {
+      toggleBtn.addEventListener('click', () => {
+        const showingSelect = sel.style.display !== 'none';
+        if (showingSelect) {
+          setModelComboMode(key, false);
+          inp.focus();
+        } else {
+          populateModelSelects(discoveredModels);
+          setModelComboMode(key, true);
+        }
+      });
+    }
+  });
+
+  async function fetchAvailableModels(silent = false) {
+    if (!modelsDatalistEl) return;
+    const baseUrlInput = document.getElementById('cfg-OPENAI_BASE_URL');
+    const apiKeyInput = document.getElementById('cfg-OPENAI_API_KEY');
+    const base_url = baseUrlInput ? baseUrlInput.value.trim() : '';
+    const api_key = apiKeyInput ? apiKeyInput.value.trim() : '';
+    if (btnFetchModels) btnFetchModels.disabled = true;
+    if (modelsFetchStatusEl && !silent) {
+      modelsFetchStatusEl.textContent = '⏳ 正在识别可用模型...';
+    }
+    try {
+      const resp = await fetch('/api/settings/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ base_url, api_key }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+      const list = Array.isArray(data.models) ? data.models : [];
+      modelsDatalistEl.innerHTML = '';
+      const frag = document.createDocumentFragment();
+      list.forEach((m) => {
+        const opt = document.createElement('option');
+        opt.value = m;
+        frag.appendChild(opt);
+      });
+      modelsDatalistEl.appendChild(frag);
+      populateModelSelects(list);
+      if (modelsFetchStatusEl) {
+        modelsFetchStatusEl.textContent = list.length > 0
+          ? `✅ 已识别 ${list.length} 个可用模型，可直接下拉选择`
+          : '⚠️ 接口返回空列表，请手动输入模型名';
+      }
+    } catch (err) {
+      populateModelSelects([]);
+      if (modelsFetchStatusEl) {
+        modelsFetchStatusEl.textContent = silent ? '' : `⚠️ 识别失败（仍可手动输入）: ${err.message}`;
+      }
+    } finally {
+      if (btnFetchModels) btnFetchModels.disabled = false;
+    }
+  }
+
   async function loadSettings() {
     if (saveStatusEl) saveStatusEl.textContent = '';
     try {
@@ -85,6 +215,7 @@
       });
       renderModelsStatus(data.models_status);
       await pollDownloadStatusOnce();
+      fetchAvailableModels(true);
     } catch (err) {
       if (saveStatusEl) saveStatusEl.textContent = `加载配置失败: ${err.message}`;
     }
@@ -213,6 +344,7 @@
   if (btnClose) btnClose.addEventListener('click', closeModal);
   if (btnCancel) btnCancel.addEventListener('click', closeModal);
   if (btnSave) btnSave.addEventListener('click', saveSettings);
+  if (btnFetchModels) btnFetchModels.addEventListener('click', () => fetchAvailableModels(false));
   if (btnDownloadAll) btnDownloadAll.addEventListener('click', () => triggerModelDownload('all'));
   modal.addEventListener('click', (e) => {
     if (e.target === modal) closeModal();
