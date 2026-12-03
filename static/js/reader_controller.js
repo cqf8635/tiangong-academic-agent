@@ -575,14 +575,16 @@
     window.addEventListener('mousemove', (e) => {
       if (!dragging) return;
       const rect = layoutReader.getBoundingClientRect();
-      if (side === 'left') {
-        const w = Math.round(Math.max(180, Math.min(420, e.clientX - rect.left)));
-        layoutReader.style.setProperty('--reader-left-w', `${w}px`);
-      } else {
-        const maxRight = Math.min(960, Math.round(rect.width * 0.72));
-        const w = Math.round(Math.max(300, Math.min(maxRight, rect.right - e.clientX)));
-        layoutReader.style.setProperty('--reader-right-w', `${w}px`);
-      }
+      // 左右对称范围：均支持 180px ~ min(720px, 55% 屏宽)，同时保证中间阅读区至少保留 320px
+      const leftPanel = layoutReader.querySelector('.reader-sidebar');
+      const rightPanel = layoutReader.querySelector('.reader-ai-panel');
+      const otherEl = side === 'left' ? rightPanel : leftPanel;
+      const otherHidden = side === 'left' ? layoutReader.classList.contains('hide-right') : layoutReader.classList.contains('hide-left');
+      const otherW = otherEl && !otherHidden ? otherEl.getBoundingClientRect().width : 0;
+      const maxW = Math.max(180, Math.min(720, Math.round(rect.width * 0.55), Math.round(rect.width - otherW - 320)));
+      const rawW = side === 'left' ? (e.clientX - rect.left) : (rect.right - e.clientX);
+      const w = Math.round(Math.max(180, Math.min(maxW, rawW)));
+      layoutReader.style.setProperty(side === 'left' ? '--reader-left-w' : '--reader-right-w', `${w}px`);
     });
     window.addEventListener('mouseup', () => {
       if (!dragging) return;

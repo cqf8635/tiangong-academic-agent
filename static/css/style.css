@@ -408,13 +408,14 @@ body.mist-mountain-theme {
    主体三栏布局 (Main Layout)
    ========================================================================== */
 :root {
+  --sidebar-left-width: 280px;
   --sidebar-right-width: 360px;
 }
 
 .main-layout {
   flex: 1;
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr) auto var(--sidebar-right-width, 360px);
+  grid-template-columns: var(--sidebar-left-width, 280px) auto minmax(0, 1fr) auto var(--sidebar-right-width, 360px);
   gap: 8px;
   min-height: 0;
   overflow: hidden;
@@ -422,20 +423,35 @@ body.mist-mountain-theme {
   transition: grid-template-columns 0.05s ease;
 }
 
-/* 案头拖拽调节手柄 */
+/* 左右对称案头拖拽调节手柄（与经卷精读页统一交互质感） */
 .sidebar-resizer {
-  width: 6px;
+  width: 8px;
   cursor: col-resize;
+  position: relative;
   background: transparent;
-  transition: all var(--trans-fast);
-  margin: 0 -3px;
+  user-select: none;
+  touch-action: none;
+  margin: 0 -4px;
   z-index: 10;
-  border-radius: 3px;
 }
 
-.sidebar-resizer:hover, .sidebar-resizer.resizing {
-  background: var(--color-pine-light);
-  box-shadow: 0 0 8px rgba(24, 76, 67, 0.4);
+.sidebar-resizer::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 3px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(145, 142, 130, 0.45);
+  transition: background 0.15s ease, height 0.15s ease;
+}
+
+.sidebar-resizer:hover::after,
+.sidebar-resizer.resizing::after {
+  background: #264a3e;
+  height: 72px;
 }
 
 /* ==========================================================================

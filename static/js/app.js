@@ -266,12 +266,17 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!mainLayout) return;
     const leftCollapsed = sidebarLeft && sidebarLeft.classList.contains('collapsed');
     const rightCollapsed = sidebarRight && sidebarRight.classList.contains('collapsed');
-    const resizer = document.getElementById('sidebar-resizer');
+    const resizerLeft = document.getElementById('sidebar-resizer-left');
+    const resizerRight = document.getElementById('sidebar-resizer');
 
-    if (resizer) {
-      resizer.style.display = rightCollapsed ? 'none' : 'block';
+    if (resizerLeft) {
+      resizerLeft.style.display = leftCollapsed ? 'none' : 'block';
+    }
+    if (resizerRight) {
+      resizerRight.style.display = rightCollapsed ? 'none' : 'block';
     }
 
+    const leftW = 'var(--sidebar-left-width, 280px)';
     const rightW = 'var(--sidebar-right-width, 360px)';
 
     if (leftCollapsed && rightCollapsed) {
@@ -279,9 +284,9 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (leftCollapsed) {
       mainLayout.style.gridTemplateColumns = `minmax(0, 1fr) auto ${rightW}`;
     } else if (rightCollapsed) {
-      mainLayout.style.gridTemplateColumns = '280px minmax(0, 1fr)';
+      mainLayout.style.gridTemplateColumns = `${leftW} auto minmax(0, 1fr)`;
     } else {
-      mainLayout.style.gridTemplateColumns = `280px minmax(0, 1fr) auto ${rightW}`;
+      mainLayout.style.gridTemplateColumns = `${leftW} auto minmax(0, 1fr) auto ${rightW}`;
     }
   }
 
@@ -993,8 +998,99 @@ document.addEventListener('DOMContentLoaded', () => {
     resetGraphNodes();
   }
 
+  const CHAT_SCROLL_PREFIX = 'tiangong_chat_scroll_v1::';
+  const chatProgressPill = document.getElementById('chat-read-progress-pill');
+  let isRestoringChatScroll = false;
+  let chatScrollSaveTimer = null;
+
+  function updateChatProgressPill() {
+    if (!chatProgressPill || !chatFeed) return;
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    if (maxScroll <= 80) {
+      chatProgressPill.style.display = 'none';
+      return;
+    }
+    const pct = Math.min(100, Math.max(0, Math.round((chatFeed.scrollTop / maxScroll) * 100)));
+    chatProgressPill.style.display = 'inline-flex';
+    chatProgressPill.textContent = `📖 ${pct}%`;
+  }
+
+  function saveChatScrollProgress(sessionId) {
+    if (!sessionId || !chatFeed || isRestoringChatScroll) return;
+    const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+    updateChatProgressPill();
+    if (maxScroll <= 40) return;
+    try {
+      const ratio = Math.min(1, Math.max(0, chatFeed.scrollTop / maxScroll));
+      localStorage.setItem(
+        CHAT_SCROLL_PREFIX + sessionId,
+        JSON.stringify({ scrollTop: Math.round(chatFeed.scrollTop), ratio, updatedAt: Date.now() })
+      );
+    } catch (_) {}
+  }
+
+  function restoreChatScrollProgress(sessionId) {
+    if (!chatFeed) return;
+    isRestoringChatScroll = true;
+    let saved = null;
+    try {
+      const raw = sessionId ? localStorage.getItem(CHAT_SCROLL_PREFIX + sessionId) : null;
+      if (raw) saved = JSON.parse(raw);
+    } catch (_) {}
+
+    const applyPos = () => {
+      const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      if (saved && typeof saved.scrollTop === 'number' && maxScroll > 0) {
+        const targetTop = saved.scrollTop <= maxScroll
+          ? saved.scrollTop
+          : Math.round((saved.ratio || 0) * maxScroll);
+        chatFeed.scrollTop = Math.max(0, Math.min(maxScroll, targetTop));
+      } else {
+        // 首次打开历史会话：定位到最新一条研讨回答的开头，而非直接甩到页脚
+        const agentMsgs = chatFeed.querySelectorAll('.message-bubble.agent:not(.thinking-bubble)');
+        const lastAgent = agentMsgs.length ? agentMsgs[agentMsgs.length - 1] : null;
+        if (lastAgent) {
+          chatFeed.scrollTop = Math.max(0, lastAgent.offsetTop - 12);
+        } else {
+          chatFeed.scrollTop = 0;
+        }
+      }
+      updateChatProgressPill();
+    };
+
+    applyPos();
+    // 等待 KaTeX / Mermaid 异步撑开高度后再精确定位一次
+    setTimeout(() => {
+      applyPos();
+      isRestoringChatScroll = false;
+    }, 260);
+  }
+
+  if (chatFeed) {
+    chatFeed.addEventListener('scroll', () => {
+      updateChatProgressPill();
+      if (isRestoringChatScroll || !currentSessionId) return;
+      if (chatScrollSaveTimer) clearTimeout(chatScrollSaveTimer);
+      const sid = currentSessionId;
+      chatScrollSaveTimer = setTimeout(() => saveChatScrollProgress(sid), 150);
+    }, { passive: true });
+  }
+
+  if (chatProgressPill && chatFeed) {
+    chatProgressPill.addEventListener('click', () => {
+      const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
+      if (maxScroll <= 0) return;
+      const nearBottom = chatFeed.scrollTop >= maxScroll * 0.85;
+      chatFeed.scrollTo({ top: nearBottom ? 0 : maxScroll, behavior: 'smooth' });
+    });
+  }
+
   async function switchSession(sessionId) {
     if (!sessionId) return;
+    if (currentSessionId && currentSessionId !== sessionId) {
+      saveChatScrollProgress(currentSessionId);
+    }
+    isRestoringChatScroll = true;
     currentSessionId = sessionId;
     localStorage.setItem('antigravity_active_session', sessionId);
 
@@ -1120,9 +1216,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       setTimeout(() => {
         renderLatexEquations(chatFeed);
-        chatFeed.scrollTop = chatFeed.scrollHeight;
+        restoreChatScrollProgress(sessionId);
       }, 50);
     } catch (e) {
+      isRestoringChatScroll = false;
       chatFeed.innerHTML = `<div class="empty-hint">加载历史失败: ${e.message}</div>`;
     }
   }
@@ -1535,7 +1632,15 @@ document.addEventListener('DOMContentLoaded', () => {
       `;
     }
     chatFeed.appendChild(msgDiv);
-    chatFeed.scrollTop = chatFeed.scrollHeight;
+    if (!isRestoringChatScroll) {
+      if (role === 'agent') {
+        // 新研讨回答到达时停在回答开头，方便从第一部分顺着往下读
+        chatFeed.scrollTop = Math.max(0, msgDiv.offsetTop - 12);
+      } else {
+        chatFeed.scrollTop = chatFeed.scrollHeight;
+      }
+      saveChatScrollProgress(currentSessionId);
+    }
   }
 
   function sanitizeTopicTitle(rawTitle) {
@@ -3003,10 +3108,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const targetW = panelWidths[currentPanelWidthState];
       
       document.documentElement.style.setProperty('--sidebar-right-width', targetW);
-      const mainLayout = document.getElementById('main-layout');
       if (mainLayout) {
         mainLayout.style.setProperty('--sidebar-right-width', targetW);
-        mainLayout.style.gridTemplateColumns = `280px minmax(0, 1fr) auto ${targetW}`;
+        updateLayoutColumns();
       }
       btnMindmapExpandPanel.textContent = currentPanelWidthState === 0 ? '📐 展宽案头' : currentPanelWidthState === 1 ? '📐 极宽视角' : '📐 恢复标准';
       setTimeout(() => {
@@ -3015,37 +3119,55 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // 自由鼠标拖拽调节右侧案头宽度
-  const sidebarResizer = document.getElementById('sidebar-resizer');
-  if (sidebarResizer) {
+  // 主研讨页左右对称拖拽调节（均支持 180px ~ 55% 屏宽，中间区保底 320px，双击恢复默认）
+  function bindMainSidebarResizer(handleId, side) {
+    const handle = document.getElementById(handleId);
+    if (!handle || !mainLayout) return;
     let isResizing = false;
-    sidebarResizer.addEventListener('mousedown', (e) => {
+
+    handle.addEventListener('dblclick', () => {
+      const prop = side === 'left' ? '--sidebar-left-width' : '--sidebar-right-width';
+      const defVal = side === 'left' ? '280px' : '360px';
+      document.documentElement.style.setProperty(prop, defVal);
+      mainLayout.style.setProperty(prop, defVal);
+      updateLayoutColumns();
+      if (mainMarkmapInstance) setTimeout(() => mainMarkmapInstance.fit(), 60);
+    });
+
+    handle.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
       isResizing = true;
-      sidebarResizer.classList.add('resizing');
+      handle.classList.add('resizing');
       document.body.style.cursor = 'col-resize';
       document.body.style.userSelect = 'none';
+      e.preventDefault();
     });
 
     document.addEventListener('mousemove', (e) => {
       if (!isResizing) return;
-      const newWidth = Math.max(300, Math.min(window.innerWidth - e.clientX, window.innerWidth * 0.7));
-      document.documentElement.style.setProperty('--sidebar-right-width', `${newWidth}px`);
-      const mainLayout = document.getElementById('main-layout');
-      if (mainLayout) {
-        mainLayout.style.gridTemplateColumns = `280px minmax(0, 1fr) auto ${newWidth}px`;
-      }
+      const rect = mainLayout.getBoundingClientRect();
+      const otherEl = side === 'left' ? sidebarRight : sidebarLeft;
+      const otherW = otherEl && !otherEl.classList.contains('collapsed') ? otherEl.getBoundingClientRect().width : 0;
+      const maxW = Math.max(180, Math.min(720, Math.round(rect.width * 0.55), Math.round(rect.width - otherW - 320)));
+      const rawW = side === 'left' ? (e.clientX - rect.left) : (rect.right - e.clientX);
+      const newWidth = Math.round(Math.max(180, Math.min(maxW, rawW)));
+      const prop = side === 'left' ? '--sidebar-left-width' : '--sidebar-right-width';
+      document.documentElement.style.setProperty(prop, `${newWidth}px`);
+      mainLayout.style.setProperty(prop, `${newWidth}px`);
+      updateLayoutColumns();
     });
 
     document.addEventListener('mouseup', () => {
-      if (isResizing) {
-        isResizing = false;
-        sidebarResizer.classList.remove('resizing');
-        document.body.style.cursor = '';
-        document.body.style.userSelect = '';
-        if (mainMarkmapInstance) mainMarkmapInstance.fit();
-      }
+      if (!isResizing) return;
+      isResizing = false;
+      handle.classList.remove('resizing');
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      if (mainMarkmapInstance) mainMarkmapInstance.fit();
     });
   }
+  bindMainSidebarResizer('sidebar-resizer-left', 'left');
+  bindMainSidebarResizer('sidebar-resizer', 'right');
 
   // 导出图片与复制大纲
   const btnMindmapExportPng = document.getElementById('btn-mindmap-export-png');

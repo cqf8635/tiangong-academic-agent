@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>竹知静思 · 多智能体科研研讨空间</title>
-  <link rel="stylesheet" href="css/style.css?v=20261203_inkwash_v19">
-  <link rel="stylesheet" href="css/radar_yunshan.css?v=20261203_inkwash_v19">
-  <link rel="stylesheet" href="css/reader.css?v=20261203_inkwash_v19">
+  <link rel="stylesheet" href="css/style.css?v=20261203_inkwash_v20">
+  <link rel="stylesheet" href="css/radar_yunshan.css?v=20261203_inkwash_v20">
+  <link rel="stylesheet" href="css/reader.css?v=20261203_inkwash_v20">
   <!-- KaTeX for Beautiful LaTeX Math Equations -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -187,6 +187,9 @@
         </div>
       </aside>
 
+      <!-- 左侧书阁可拖拽调节手柄（与右侧案头对称） -->
+      <div class="sidebar-resizer" id="sidebar-resizer-left" title="按住左右拖拽调节左侧书阁宽度（双击恢复默认）"></div>
+
       <!-- 中间核心区：主研讨殿堂 -->
       <section class="center-stage">
 
@@ -205,6 +208,9 @@
           </div>
 
           <div class="chat-header-actions">
+            <button id="chat-read-progress-pill" class="btn-action-sm" title="当前会话阅读进度（点击快速回顶部或跳至底部）" style="display:none;font-variant-numeric:tabular-nums;">
+              📖 0%
+            </button>
             <button id="btn-clear-current-chat" class="btn-action-sm" title="清空当前会话的消息记录">
               🧹 拂拭卷面
             </button>
@@ -285,7 +291,7 @@
       </section>
 
       <!-- 案头可拖拽调节手柄 -->
-      <div class="sidebar-resizer" id="sidebar-resizer" title="按住左右拖拽调节右侧案头宽度"></div>
+      <div class="sidebar-resizer" id="sidebar-resizer" title="按住左右拖拽调节右侧案头宽度（双击恢复默认）"></div>
 
       <!-- 右侧抽屉：待办清单 Kanban、证据溯源面板与经卷脉络思维导图 -->
       <aside class="sidebar-right" id="sidebar-right">
@@ -537,7 +543,7 @@
         </div>
       </aside>
 
-      <div class="reader-resizer" id="reader-resizer-left" title="左右拖动调整目录栏宽度"></div>
+      <div class="reader-resizer" id="reader-resizer-left" title="左右拖动调整目录栏宽度（双击恢复默认）"></div>
 
       <!-- 中间：高清原貌阅读画布（支持扫描件/图表/公式拉框截图） -->
       <section class="reader-stage-panel">
@@ -586,7 +592,7 @@
         </div>
       </section>
 
-      <div class="reader-resizer" id="reader-resizer-right" title="左右拖动调整多模态伴读栏宽度"></div>
+      <div class="reader-resizer" id="reader-resizer-right" title="左右拖动调整多模态伴读栏宽度（双击恢复默认）"></div>
 
       <!-- 右侧：多模态伴读 AI 助手 -->
       <aside class="reader-ai-panel">
@@ -931,9 +937,9 @@
   </div>
 
   <script src="js/digital_avatar_engine.js?v=20261126_v2"></script>
-  <script src="js/app.js?v=20261203_v3"></script>
+  <script src="js/app.js?v=20261204_v8"></script>
   <script src="js/radar_controller.js?v=20261203_v3"></script>
   <script src="js/settings_controller.js?v=20261203_v6"></script>
-  <script src="js/reader_controller.js?v=20261203_v4"></script>
+  <script src="js/reader_controller.js?v=20261203_v7"></script>
 </body>
 </html>
