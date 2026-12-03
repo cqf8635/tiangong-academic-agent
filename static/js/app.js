@@ -347,11 +347,11 @@ document.addEventListener('DOMContentLoaded', () => {
       item.classList.remove('active');
     });
 
-    if (activeSessionTitle) activeSessionTitle.textContent = '💬 兰台问学 · 新建学术会话';
+    if (activeSessionTitle) activeSessionTitle.textContent = '💬 竹知静思 · 新建学术会话';
     chatFeed.innerHTML = `
       <div class="welcome-scroll-card">
-        <div class="scroll-seal">🪷</div>
-        <h3 class="scroll-title">问学云山 · 寻真致远</h3>
+        <div class="scroll-seal">🎋</div>
+        <h3 class="scroll-title">竹知静思 · 寻真致远</h3>
         <p class="scroll-subtitle">「博学之，审问之，慎思之，明辨之，笃行之」</p>
         <div class="scroll-features">
           <span class="feature-tag">📜 全格式论文深潜</span>
@@ -617,13 +617,37 @@ document.addEventListener('DOMContentLoaded', () => {
       `).join('');
     }
 
+    const setTitleWithMath = (el, text) => {
+      if (!el) return;
+      const raw = String(text || '');
+      if (window.katex && /(?<!\\)\$[^$\n]+?(?<!\\)\$/.test(raw)) {
+        const parts = [];
+        let lastIdx = 0;
+        const re = /(?<!\\)\$([^$\n]+?)(?<!\\)\$/g;
+        let m;
+        while ((m = re.exec(raw)) !== null) {
+          if (m.index > lastIdx) parts.push(escapeHtml(raw.slice(lastIdx, m.index)));
+          try {
+            parts.push(window.katex.renderToString(m[1].trim(), { displayMode: false, throwOnError: false, output: 'html' }));
+          } catch (_) {
+            parts.push(escapeHtml(m[0]));
+          }
+          lastIdx = m.index + m[0].length;
+        }
+        if (lastIdx < raw.length) parts.push(escapeHtml(raw.slice(lastIdx)));
+        el.innerHTML = parts.join('');
+      } else {
+        el.textContent = raw;
+      }
+    };
+
     if (currentMindmapScope === 'current') {
       if (turnSelectWrap) {
         turnSelectWrap.style.display = (sessionTurnsMindmaps.length > 1) ? 'flex' : 'none';
       }
       const activeTurn = sessionTurnsMindmaps[currentActiveTurnIndex] || sessionTurnsMindmaps[sessionTurnsMindmaps.length - 1];
       if (activeTurn) {
-        if (titleEl) titleEl.textContent = activeTurn.title;
+        setTitleWithMath(titleEl, activeTurn.title);
         if (badgeEl) badgeEl.textContent = `🧠 第 ${activeTurn.turnIndex} 轮精析`;
         currentActiveMarkdown = activeTurn.markdown;
         mainMarkmapInstance = renderMarkmapTree(svg, activeTurn.markdown);
@@ -638,7 +662,7 @@ document.addEventListener('DOMContentLoaded', () => {
         .replace(/\.[^/.]+$/, '')
         .replace(/\\(?:texttt|emph|textit|textbf|textrm|text)\{([^{}]+)\}/g, '$1')
         .replace(/<\/?tt>/gi, '');
-      if (titleEl) titleEl.textContent = `《${cleanDocName}》全景知识树`;
+      setTitleWithMath(titleEl, `《${cleanDocName}》全景知识树`);
       if (badgeEl) badgeEl.textContent = '📚 全书宏观结构';
 
       if (!currentFullBookMindmap || currentFullBookMindmapDoc !== docName) {
@@ -656,7 +680,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } else if (currentMindmapScope === 'session') {
       if (turnSelectWrap) turnSelectWrap.style.display = 'none';
       const cleanSessionTitle = (activeSessionTitle ? activeSessionTitle.textContent.replace(/^[💬\s]+/, '') : '本次研讨');
-      if (titleEl) titleEl.textContent = `《${cleanSessionTitle}》全景研讨聚合图`;
+      setTitleWithMath(titleEl, `《${cleanSessionTitle}》全景研讨聚合图`);
       if (badgeEl) badgeEl.textContent = `🌐 聚合 ${sessionTurnsMindmaps.length} 轮问答`;
 
       const synthesizedMd = buildSynthesizedSessionMindmap();
@@ -1009,8 +1033,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const welcomeDiv = document.createElement('div');
         welcomeDiv.className = 'welcome-scroll-card';
         welcomeDiv.innerHTML = `
-          <div class="scroll-seal">🪷</div>
-          <h3 class="scroll-title">问学云山 · 寻真致远</h3>
+          <div class="scroll-seal">🎋</div>
+          <h3 class="scroll-title">竹知静思 · 寻真致远</h3>
           <p class="scroll-subtitle">「博学之，审问之，慎思之，明辨之，笃行之」</p>
           <div class="scroll-features">
             <span class="feature-tag">📜 全格式论文深潜</span>
@@ -1518,15 +1542,24 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!rawTitle) return '核心知识脉络导图';
     const raw = String(rawTitle || '').trim();
 
-    // 提取书名号中的文献名（作为前缀保留，绝不粗暴覆盖真实研讨课题）
-    let bookPrefix = '';
+    // 1. 优先识别天工雷达「兰台问道」或附带大段摘要的长提问，直接提取论文题名，避免整段英文摘要撑爆右侧导图标题栏
+    const mZhTitle = raw.match(/【题名华译】[：:]\s*([^\n【]+)/);
     const mBook = raw.match(/[《〈]([^》〉]+)[》〉]/);
-    if (mBook) {
+    let bookPrefix = '';
+    if (mZhTitle && mZhTitle[1].trim()) {
+      bookPrefix = `《${mZhTitle[1].trim()}》`;
+    } else if (mBook) {
       bookPrefix = `《${mBook[1].trim()}》`;
     }
 
-    // 清除前导“根据《...》专著/论文/教材”等前缀引用
-    let cleaned = raw.replace(/^(根据|结合|按照|基于)?[《〈][^》〉]+[》〉][专著论文教材材料资料]*[，,、\s]*/g, '');
+    if (bookPrefix && (/【核心摘要】|【核心要旨】|天工雷达学术论文|1\.\s*【核心思想】/.test(raw) || raw.length > 120)) {
+      const shortBook = bookPrefix.length > 46 ? bookPrefix.slice(0, 44) + '…》' : bookPrefix;
+      return `${shortBook} 知识脉络导图`;
+    }
+
+    // 2. 通用提问：仅取首行且截断摘要/多段说明，并控制最大标题长度
+    const firstLine = raw.split(/\r?\n/)[0].replace(/【(?:核心摘要|核心要旨|题名华译)】[\s\S]*$/g, '').trim();
+    let cleaned = firstLine.replace(/^(根据|结合|按照|基于)?[《〈][^》〉]+[》〉][专著论文教材材料资料]*[，,、\s]*/g, '');
     cleaned = cleaned.replace(/^(你好[，,、\s]*|您好[，,、\s]*|请问[，,、\s]*|请[您]?|帮我|麻烦|我想知道|我想了解|能不能|可以|请详细|详细|请)/g, '');
     cleaned = cleaned.replace(/^(这个|该|这份|本篇|相关|关于)*/g, '');
     cleaned = cleaned.replace(/^(介绍|分析|概述|总结|推导|解析|解释|梳理|盘点|对比)[一下]*/g, '');
@@ -1536,13 +1569,15 @@ document.addEventListener('DOMContentLoaded', () => {
     cleaned = cleaned.replace(/^[，,、：: 里的中关于]+|[，,、：: 里的中关于]+$/g, '');
 
     if (cleaned && cleaned.length >= 2) {
-      if (bookPrefix && !cleaned.startsWith('《')) {
-        return `${bookPrefix}${cleaned} 知识架构导图`;
-      }
-      return `${cleaned} 知识架构导图`;
+      let result = (bookPrefix && !cleaned.startsWith('《')) ? `${bookPrefix}${cleaned}` : cleaned;
+      if (result.length > 42) result = result.slice(0, 40) + '…';
+      return `${result} 知识架构导图`;
     }
 
-    if (bookPrefix) return `${bookPrefix}知识架构精要`;
+    if (bookPrefix) {
+      const shortBook = bookPrefix.length > 46 ? bookPrefix.slice(0, 44) + '…》' : bookPrefix;
+      return `${shortBook} 知识架构精要`;
+    }
     return '研讨核心脉络导图';
   }
 
@@ -2306,6 +2341,44 @@ document.addEventListener('DOMContentLoaded', () => {
     }, duration);
   };
 
+  function cleanEvidenceDisplayText(rawText) {
+    let s = String(rawText || '');
+    if (!s) return '';
+    // 1. 清除 arXiv HTML / MathML <annotation> 残留的纯排版宏 \vphantom 与 \smash
+    s = s.replace(/\{\\vphantom\{[^{}]*\}\}/g, '').replace(/\\vphantom\{[^{}]*\}/g, '');
+    s = s.replace(/\\smash(?:\[[a-z]+\])?\{([^{}]*)\}/g, '$1');
+
+    // 2. 清理 MathML 双份方程拼接（先于裸下标处理，避免在公式内部嵌套 $）
+    s = s.replace(
+      /[A-Za-z]\s*=\s*[^\n,;]*?[∑∫∂∇·×±≤≥≠≈∞][^\n,;]*?[,;]?\s+([A-Za-z]\s*=\s*\\[a-zA-Z]+[^\n]*?(?=\s+\(\d+\)|\s+[A-Z][a-z]{2,}|\.\s|$))/g,
+      (_, tex) => `$${tex.trim()}$`
+    );
+
+    // 3. 清理 MathML 重复拼接的化学式，如 "CsBaFe 3 F 12 CsBaFe_{3}F_{12}" -> "$\mathrm{CsBaFe}_{3}\mathrm{F}_{12}$"
+    s = s.replace(
+      /\b([A-Z][A-Za-z0-9]*(?:\s+\d+\s+[A-Z][A-Za-z0-9]*)+(?:\s+\d+)?)\s+([A-Z][A-Za-z]*(?:[_^]\{[^{}]+\}[A-Za-z]*)+)/g,
+      (_, spaced, tex) => `$${tex.replace(/([A-Za-z]+)/g, '\\mathrm{$1}')}$`
+    );
+
+    // 4. 仅在非 $...$ 区域内，清理单独残留的裸化学式（如 CsBaFe_{3}F_{12}，至少两字母化学式或含数字下标，避免误伤公式内单字母）
+    s = s
+      .split(/(\$[^$\n]+\$)/g)
+      .map((seg, idx) => {
+        if (idx % 2 === 1) return seg;
+        return seg.replace(
+          /\b([A-Z][A-Za-z]+(?:[_^]\{[^{}]+\}[A-Za-z]*)+)/g,
+          (_, tex) => `$${tex.replace(/([A-Za-z]+)/g, '\\mathrm{$1}')}$`
+        );
+      })
+      .join('');
+
+    return s;
+  }
+
+  // 全局共享学术公式清洗与行内渲染入口（主研画卷、天工雷达、经卷精读三页统一复用）
+  window.cleanAcademicMathText = cleanEvidenceDisplayText;
+  window.renderInlineAcademicMath = (raw) => formatMathInText(cleanEvidenceDisplayText(raw));
+
   function updateEvidencePanel(evidences) {
     const visibleEvidences = (evidences || [])
       .map((ev, i) => ({ ev, origIdx: i + 1 }))
@@ -2343,7 +2416,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="evidence-card-header">
             [${origIdx}] 《${formatMathInText(docName)}》 ${escapeHtml(locLabel)}${scoreText}
           </div>
-          <div class="evidence-card-body">${formatMathInText(ev.text || ev.summary || '')}</div>
+          <div class="evidence-card-body">${formatMathInText(cleanEvidenceDisplayText(ev.text || ev.summary || ''))}</div>
           ${linkHtml}
           ${imgHtml}
         </div>

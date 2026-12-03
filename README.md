@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🏛️ TianGong Academic Agent (云山问学 · 天工科研学术智能体)
+# 🎋 TianGong Academic Agent (竹知静思 · 天工科研学术智能体)
 
 **An Autonomous, Dialectical Multi-Agent System for Deep Academic Discovery, Resilient Multi-Source Retrieval, Local Privacy-Preserving RAG, and Paper Reproduction.**
 
@@ -28,7 +28,7 @@ Click the preview below to view or download the full 2m31s walkthrough (`1280×6
 
 ## 🌟 Overview / 系统概览
 
-**TianGong Academic Agent (云山问学)** is a production-grade, state-machine-driven multi-agent research workbench tailored for researchers, scientists, and graduate students. Rather than a thin LLM chat wrapper, it focuses on **reusable engineering patterns** for real-world academic research bottlenecks:
+**TianGong Academic Agent (竹知静思)** is a production-grade, state-machine-driven multi-agent research workbench tailored for researchers, scientists, and graduate students. Rather than a thin LLM chat wrapper, it focuses on **reusable engineering patterns** for real-world academic research bottlenecks:
 
 - 🧭 **TianGong Academic Radar (8 Disciplines & 150+ Subcategories)**: Daily preprint tracking across Physics, CS, Math, Bio, Finance, and Economics with a **4-tier resilient fallback chain**: `arXiv Daily RSS → arXiv API → OpenAlex arXiv-indexed Works (Polite Pool) → Local Snapshot`, automatically handling weekend announcement pauses and rate limits.
 - 🔒 **100% Local Privacy-Preserving Neural Models**: Embedding (`BGE-M3`), Cross-Encoder Reranking (`BGE-Reranker-v2-m3`), and Speech-to-Text (`Whisper-Large-v3`) run entirely **on your local GPU/CPU**, ensuring unpublished manuscripts, proprietary PDFs, and lab recordings stay on your machine.

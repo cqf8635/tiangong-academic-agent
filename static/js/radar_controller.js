@@ -596,8 +596,12 @@ class TianGongRadarController {
         }
       }
 
-      // 智能提取该论著的独特核心创新贡献与核心要旨句子 (杜绝模板化重复)
-      const coreThesis = this.extractCoreThesis(paper.summary, paper.title, primaryCat);
+      // 智能提取该论著的独特核心创新贡献与核心要旨句子 (先走全局 MathML/LaTeX 清洗，杜绝脏宏与模板化重复)
+      const cleanedSummary =
+        typeof window.cleanAcademicMathText === "function"
+          ? window.cleanAcademicMathText(paper.summary || "")
+          : (paper.summary || "");
+      const coreThesis = this.extractCoreThesis(cleanedSummary, paper.title, primaryCat);
 
       const publishedDate = this.formatPublishedDate(paper.published_at);
       const todayDate = this.formatPublishedDate(new Date().toISOString());
@@ -640,7 +644,7 @@ class TianGongRadarController {
           <div class="summary-zh-box" id="summary-trans-box-${paper.paper_id}" aria-live="polite" style="display:none;"></div>
         </div>
         <p class="radar-paper-abstract" id="abs-${paper.paper_id}">
-          <strong class="abs-prefix">【论文摘要 · 英文原文】：</strong>${paper.summary}
+          <strong class="abs-prefix">【论文摘要 · 英文原文】：</strong>${cleanedSummary}
         </p>
         <div class="summary-zh-box full-paper-zh-box" id="full-trans-box-${paper.paper_id}" aria-live="polite" style="display:none;"></div>
         <div class="radar-paper-actions">

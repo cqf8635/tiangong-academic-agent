@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>云山问学 · 多智能体科研研讨空间</title>
-  <link rel="stylesheet" href="css/style.css?v=20261126_v2">
-  <link rel="stylesheet" href="css/radar_yunshan.css?v=20261126_v2">
-  <link rel="stylesheet" href="css/reader.css?v=20261130_v1">
+  <title>竹知静思 · 多智能体科研研讨空间</title>
+  <link rel="stylesheet" href="css/style.css?v=20261203_inkwash_v17">
+  <link rel="stylesheet" href="css/radar_yunshan.css?v=20261203_inkwash_v17">
+  <link rel="stylesheet" href="css/reader.css?v=20261203_inkwash_v17">
   <!-- KaTeX for Beautiful LaTeX Math Equations -->
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -27,14 +27,14 @@
     <!-- 顶部诗意导航栏 -->
     <header class="app-header">
       <div class="header-left">
-        <div class="seal-mark" title="云山问学">
-          <span>学</span>
+        <div class="seal-mark" title="竹知静思">
+          <span>思</span>
         </div>
         <div class="header-title">
           <div class="title-row">
-            <h1 class="brand-title">云山问学</h1>
+            <h1 class="brand-title">竹知静思</h1>
             <span class="brand-badge">科研研讨空间</span>
-            <span class="poetic-verse">「行到水穷处 · 坐看云起时」</span>
+            <span class="poetic-verse">「独坐幽篁里，弹琴复长啸」</span>
           </div>
           <div class="cluster-status-pills">
             <span class="status-pill model-pill" id="pill-model-name"><span class="dot gold"></span> 大模型驱动</span>
@@ -44,15 +44,14 @@
         </div>
       </div>
 
-      <!-- 顶层主工作区视图切换 (兰台问学 vs 云海星津) 居中自然陈列，杜绝拥挤溢出 -->
+      <!-- 顶层主工作区视图切换：诗意完整标题（绝对居中） -->
       <nav class="header-center-nav">
         <div class="workspace-nav-tabs">
           <button class="nav-tab-btn active" id="tab-nav-dialogue" title="多智能体研讨、文献切块深潜与公式推导">
-            <span class="tab-icon">🎋</span> 兰台问学 · 研讨画卷
+            <span class="tab-icon">🎋</span> 竹知静思 · 研讨画卷
           </button>
           <button class="nav-tab-btn" id="tab-nav-radar" title="多学科前沿速递、子学科水墨分布与高级检索">
-            <span class="tab-icon">🔭</span> 云海星津 · 天工雷达
-            <span class="radar-live-badge">SOTA 万象</span>
+            <span class="tab-icon">🔭</span> 竹海星津 · 天工雷达
           </button>
           <button class="nav-tab-btn" id="tab-nav-reader" title="PDF/书籍高清原貌阅读、扫描件框选与多模态伴读">
             <span class="tab-icon">📖</span> 经卷精读
@@ -61,27 +60,27 @@
       </nav>
 
       <div class="header-actions">
-        <!-- 语音音色选择器 -->
-        <div class="voice-picker-box" title="选择学术朗读语音音色">
-          <span class="voice-picker-label">🎙️</span>
-          <select id="select-tts-voice" class="voice-select-dropdown">
-            <option value="zh-CN-XiaoyiNeural" selected>🌸 晓伊 · 生动灵动 (推荐)</option>
-            <option value="zh-TW-HsiaoChenNeural">🍃 晓臻 · 亲切温润</option>
-            <option value="zh-CN-XiaoxiaoNeural">🌿 晓晓 · 沉静清雅</option>
-            <option value="zh-CN-YunjianNeural">📜 云健 · 儒雅深沉</option>
-            <option value="zh-CN-YunyangNeural">🎓 云扬 · 沉稳专业</option>
-          </select>
-        </div>
-        <button id="btn-header-record" class="btn btn-ethereal" title="开启/停止全自动会议录音与转写">
-          <span class="icon" id="header-record-icon">🎙️</span> <span id="header-record-text">开启会议录制</span>
-        </button>
-
-        <!-- 视图与工具下拉菜单 (释放顶栏空间，防止溢出) -->
+        <!-- 案头工具下拉菜单（收敛顶栏控件，将右上角水墨竹影完整留白，保留全部图标） -->
         <div class="header-dropdown-wrap" id="header-tools-dropdown">
-          <button type="button" id="btn-header-tools-menu" class="btn btn-ethereal" title="切换工作区面板、会议纪要与导出工具">
-            <span class="icon">🧰</span> 视图与工具 <span style="font-size:0.65rem;opacity:0.75;">▾</span>
+          <button type="button" id="btn-header-tools-menu" class="btn btn-ethereal btn-ink-minimal" title="语音音色、会议录制、工作区面板与导出工具">
+            <span class="icon">🧰</span> 案头工具 <span style="font-size:0.65rem;opacity:0.7;">▾</span>
           </button>
           <div class="header-dropdown-menu" id="header-tools-menu">
+            <div class="header-dropdown-group-label">语音与录制</div>
+            <div class="voice-picker-box voice-picker-in-menu" title="选择学术朗读语音音色">
+              <span class="voice-picker-label">🎙️ 朗读音色</span>
+              <select id="select-tts-voice" class="voice-select-dropdown">
+                <option value="zh-CN-XiaoyiNeural" selected>🌸 晓伊 · 生动灵动 (推荐)</option>
+                <option value="zh-TW-HsiaoChenNeural">🍃 晓臻 · 亲切温润</option>
+                <option value="zh-CN-XiaoxiaoNeural">🌿 晓晓 · 沉静清雅</option>
+                <option value="zh-CN-YunjianNeural">📜 云健 · 儒雅深沉</option>
+                <option value="zh-CN-YunyangNeural">🎓 云扬 · 沉稳专业</option>
+              </select>
+            </div>
+            <button id="btn-header-record" class="header-dropdown-item" title="开启/停止全自动会议录音与转写">
+              <span class="icon" id="header-record-icon">🎙️</span> <span id="header-record-text">开启会议录制</span>
+            </button>
+            <div class="header-dropdown-divider"></div>
             <div class="header-dropdown-group-label">工作区面板</div>
             <button id="btn-toggle-avatar" class="header-dropdown-item" title="展开/收起科研搭档座席">
               <span class="icon">🤝</span> 搭档座席
@@ -106,7 +105,7 @@
           </div>
         </div>
 
-        <button id="btn-open-settings" class="btn btn-ethereal" title="系统设置 (.env) 与本地模型一键下载" aria-label="系统设置">
+        <button id="btn-open-settings" class="btn btn-ethereal btn-ink-minimal" title="系统设置 (.env) 与本地模型一键下载" aria-label="系统设置">
           <span class="icon">⚙️</span> 系统设置
         </button>
       </div>
@@ -119,7 +118,7 @@
         <!-- 兰台会话与研讨历史 -->
         <div class="sidebar-section session-section">
           <div class="section-header">
-            <h3><span class="section-icon">🎋</span> 兰台问学 · 会话画卷</h3>
+            <h3><span class="section-icon">🎋</span> 竹知静思 · 会话画卷</h3>
           </div>
           <button id="btn-new-chat" class="btn-new-chat">
             <span class="icon">+</span> 辟新径 · 新建学术会话
@@ -181,7 +180,7 @@
           <div class="stream-log-container" id="stream-logs">
             <div class="stream-item">
               <span class="stream-time">00:00:00</span>
-              <span class="stream-speaker">[山林初醒]</span>
+              <span class="stream-speaker">[竹窗静听]</span>
               <p class="stream-content">实时语音感知与学术时间轴已就绪，静待发声...</p>
             </div>
           </div>
@@ -198,7 +197,7 @@
               <img src="img/agent_avatar.jpg?v=2026" alt="科研搭档 羽若" class="session-brand-img">
             </div>
             <div class="session-title-group">
-              <h2 class="active-session-title" id="active-session-title">💬 兰台问学 · 学术研讨会话</h2>
+              <h2 class="active-session-title" id="active-session-title">💬 竹知静思 · 学术研讨会话</h2>
               <span class="agent-state-pill" id="agent-state-pill">
                 <span class="state-dot idle"></span> 研讨就绪 (Ready)
               </span>
@@ -913,9 +912,9 @@
   </div>
 
   <script src="js/digital_avatar_engine.js?v=20261126_v2"></script>
-  <script src="js/app.js?v=20261128_v2"></script>
-  <script src="js/radar_controller.js?v=20261202_v2"></script>
+  <script src="js/app.js?v=20261203_v3"></script>
+  <script src="js/radar_controller.js?v=20261203_v3"></script>
   <script src="js/settings_controller.js?v=20261126_v2"></script>
-  <script src="js/reader_controller.js?v=20261130_v1"></script>
+  <script src="js/reader_controller.js?v=20261203_v4"></script>
 </body>
 </html>

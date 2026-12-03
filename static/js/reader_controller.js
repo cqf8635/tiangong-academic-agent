@@ -51,6 +51,23 @@
   const btnSendToMain = document.getElementById('btn-reader-send-main');
 
   const aiFeedEl = document.getElementById('reader-ai-feed');
+  if (aiFeedEl) {
+    aiFeedEl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.reader-code-copy-btn');
+      if (!btn) return;
+      const codeEl = btn.parentElement && btn.parentElement.querySelector('pre.reader-code-block code');
+      const text = codeEl ? codeEl.textContent : '';
+      if (!text) return;
+      const done = () => {
+        const old = btn.textContent;
+        btn.textContent = '已复制';
+        setTimeout(() => { btn.textContent = old; }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => {});
+      }
+    });
+  }
   const stateChapterEl = document.getElementById('reader-state-chapter');
   const btnStateDrawer = document.getElementById('btn-reader-state-drawer');
   const stateDrawerEl = document.getElementById('reader-state-drawer');
@@ -92,7 +109,8 @@
   }
 
   function renderBasicMarkdown(md) {
-    let src = String(md || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const cleanedMd = typeof window.cleanAcademicMathText === 'function' ? window.cleanAcademicMathText(md || '') : String(md || '');
+    let src = String(cleanedMd).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     const tokens = [];
     const putToken = (html) => {
       const id = `@@RTOK_${tokens.length}@@`;
@@ -102,7 +120,7 @@
 
     // 1. 先提取代码块与数学公式（在 escapeHtml 之前，避免 < > & 破坏 LaTeX）
     src = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) =>
-      putToken(`<pre class="reader-code-block"><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`)
+      putToken(`<div class="reader-code-wrap"><button type="button" class="reader-code-copy-btn" title="复制完整代码">复制</button><pre class="reader-code-block"><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`)
     );
 
     if (window.katex) {
@@ -1260,13 +1278,17 @@
         const pageBtn = s.page
           ? `<button type="button" class="reader-chip-btn reader-msg-page-jump" data-page="${s.page}" style="padding:1px 6px;font-size:0.66rem;">📍 跳至 P.${s.page}</button>`
           : '';
+        const snippetHtml =
+          typeof window.renderInlineAcademicMath === 'function'
+            ? window.renderInlineAcademicMath(s.snippet || '')
+            : escapeHtml(s.snippet || '');
         return `
           <div class="reader-source-card" data-sid="${sid}" data-page="${s.page || ''}">
             <div class="reader-source-card-head">
               <span><strong style="color:#184c43;">[${sid}]</strong> ${icon} ${label} ${scoreTag}</span>
               ${pageBtn}
             </div>
-            <div class="reader-source-card-snippet">${escapeHtml(s.snippet || '')}</div>
+            <div class="reader-source-card-snippet">${snippetHtml}</div>
           </div>
         `;
       })

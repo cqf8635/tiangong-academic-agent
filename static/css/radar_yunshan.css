@@ -24,33 +24,35 @@
 .nav-tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 16px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--color-silk-border-strong);
-  background: rgba(255, 255, 255, 0.85);
-  color: var(--color-ink-charcoal);
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-ink-muted);
   font-family: var(--font-serif);
-  font-size: 0.88rem;
+  font-size: 0.94rem;
   font-weight: 600;
+  letter-spacing: 0.04em;
   cursor: pointer;
-  box-shadow: 0 2px 8px rgba(15, 44, 38, 0.04);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-  backdrop-filter: blur(8px);
+  box-shadow: none;
+  transition: color 0.2s ease, border-color 0.2s ease;
 }
 
 .nav-tab-btn:hover {
-  background: var(--bg-card);
-  border-color: var(--color-pine-light);
-  color: var(--color-pine-deep);
-  transform: translateY(-1px);
+  background: transparent;
+  color: #1f3f35;
+  border-bottom-color: rgba(38, 74, 62, 0.35);
+  transform: none;
 }
 
 .nav-tab-btn.active {
-  background: linear-gradient(135deg, var(--color-pine-jade), var(--color-pine-deep));
-  color: #ffffff;
-  border-color: var(--color-pine-jade);
-  box-shadow: 0 4px 16px var(--color-pine-glow);
+  background: transparent;
+  color: #1d3b31;
+  font-weight: 800;
+  border-bottom: 2px solid #264a3e;
+  box-shadow: none;
 }
 
 .radar-live-badge {
@@ -84,11 +86,13 @@
 
 /* 宣纸托盘卡片 (Scholar Rice-Paper Card) */
 .radar-card {
-  background: var(--bg-card);
-  border: 1px solid var(--color-silk-border);
-  border-radius: var(--radius-md);
+  background: rgba(245, 243, 237, 0.66);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  border: 1px solid rgba(152, 148, 138, 0.34);
+  border-radius: 6px;
   padding: 16px;
-  box-shadow: var(--shadow-ethereal);
+  box-shadow: none;
   position: relative;
   transition: all 0.2s ease;
 }
@@ -1062,4 +1066,43 @@
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--color-pine-deep);
+}
+
+/* 宋画纯水墨 · 天工雷达温润护眼素宣统一覆写 */
+body.mist-mountain-theme .radar-paper-card,
+body.mist-mountain-theme .radar-discipline-shelf,
+body.mist-mountain-theme .radar-header-bar,
+body.mist-mountain-theme .radar-distribution-container,
+body.mist-mountain-theme .radar-discipline-bar,
+body.mist-mountain-theme .radar-subdist-panel,
+body.mist-mountain-theme .radar-pagination-bar {
+  background: rgba(245, 243, 237, 0.68) !important;
+  backdrop-filter: blur(3px);
+  border-color: rgba(152, 148, 138, 0.34) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .radar-ai-summary-box,
+body.mist-mountain-theme .major-tab-btn:not(.active),
+body.mist-mountain-theme .radar-major-tab-btn:not(.active),
+body.mist-mountain-theme .radar-major-nav-bar button:not(.active),
+body.mist-mountain-theme .radar-select,
+body.mist-mountain-theme .radar-input-group input:focus,
+body.mist-mountain-theme .btn-paper-action:not(.primary):not([id^="btn-discuss-"]),
+body.mist-mountain-theme .btn-paper-translate,
+body.mist-mountain-theme .btn-page,
+body.mist-mountain-theme .dist-chip:not(.active),
+body.mist-mountain-theme .dist-bar-chip:not(.active),
+body.mist-mountain-theme .radar-expr-pill {
+  background: rgba(242, 240, 234, 0.82) !important;
+  border-color: rgba(152, 148, 138, 0.36) !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .btn-paper-action.primary,
+body.mist-mountain-theme .btn-paper-action[id^="btn-discuss-"] {
+  background: #264a3e !important;
+  color: #f7f5ef !important;
+  border-color: #264a3e !important;
 }

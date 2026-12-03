@@ -1,47 +1,47 @@
 /* ==========================================================================
-   云山问学 · 东方雅致素白素雅科研研讨主题 (Clean Scholarly Paper Aesthetic)
+   云山问学 · 素宣墨竹 · 竹韵清风文人书房主题 (Song Ink-Wash Bamboo & Xuan Paper)
    ========================================================================== */
 
 :root {
-  /* 东方素雅纸墨底色 */
-  --bg-sanctuary: #f3f7f5;
-  --bg-gradient: #f0f4f2;
-  --bg-card: #ffffff;
-  --bg-card-hover: #fcfefd;
-  --bg-card-subtle: #f8fbfa;
+  /* 温润素宣纸墨底色（彻底去除塑料薄荷绿） */
+  --bg-sanctuary: #f5f3ec;
+  --bg-gradient: #f3f1ea;
+  --bg-card: rgba(255, 255, 252, 0.86);
+  --bg-card-hover: rgba(255, 255, 252, 0.96);
+  --bg-card-subtle: rgba(248, 246, 240, 0.84);
   
-  /* 松柏青黛 (Pine Jade) */
-  --color-pine-deep: #0f2c26;
-  --color-pine-jade: #184c43;
-  --color-pine-light: #2c6f63;
-  --color-pine-soft: #eaf4f1;
-  --color-pine-glow: rgba(24, 76, 67, 0.2);
+  /* 宋韵墨竹青（低饱和清幽竹色） */
+  --color-pine-deep: #1b362d;
+  --color-pine-jade: #284e42;
+  --color-pine-light: #446b5e;
+  --color-pine-soft: #eef1ec;
+  --color-pine-glow: rgba(40, 78, 66, 0.16);
   
-  /* 云珀描金 (Amber Gold) */
-  --color-amber-gold: #b37830;
-  --color-amber-light: #d89e52;
-  --color-amber-soft: #fcf5eb;
-  --color-amber-glow: rgba(179, 120, 48, 0.25);
+  /* 素宣描金 (Amber Gold) */
+  --color-amber-gold: #a67638;
+  --color-amber-light: #c99a5b;
+  --color-amber-soft: rgba(250, 245, 234, 0.9);
+  --color-amber-glow: rgba(166, 118, 56, 0.22);
   
-  /* 胭脂微红 (Vermilion Rose) */
-  --color-rose-vermilion: #b64c48;
-  --color-rose-soft: #fdf2f1;
+  /* 朱砂印泥红 (Scholar Cinnabar Seal) */
+  --color-rose-vermilion: #a63a32;
+  --color-rose-soft: #fbf2f0;
   
-  /* 墨韵层级 (Calligraphic Ink Scale) - 极致清晰对比度 */
-  --color-ink-deep: #111e1c;       /* 浓墨焦黑，正文与标题 */
-  --color-ink-charcoal: #253935;   /* 焦墨 */
-  --color-ink-muted: #536c67;      /* 淡墨说明 */
-  --color-ink-faint: #849e99;      /* 极淡辅助 */
+  /* 纯正松烟墨阶 (Calligraphic Ink Scale) */
+  --color-ink-deep: #1e221f;       /* 浓墨，正文与标题 */
+  --color-ink-charcoal: #323834;   /* 焦墨 */
+  --color-ink-muted: #656962;      /* 淡墨说明 */
+  --color-ink-faint: #91948c;      /* 极淡辅助 */
   
-  /* 丝绢与素雅边框 */
-  --color-silk-border: #dae8e4;
-  --color-silk-border-strong: #c2dbd4;
-  --color-gold-border: rgba(179, 120, 48, 0.35);
+  /* 素宣石纹细边 */
+  --color-silk-border: rgba(188, 184, 172, 0.52);
+  --color-silk-border-strong: rgba(164, 160, 146, 0.62);
+  --color-gold-border: rgba(166, 118, 56, 0.36);
 
-  /* 柔和典雅阴影 */
-  --shadow-ethereal: 0 4px 20px rgba(15, 44, 38, 0.06);
-  --shadow-elevated: 0 10px 30px rgba(15, 44, 38, 0.10);
-  --shadow-floating: 0 16px 40px rgba(15, 44, 38, 0.14);
+  /* 清淡宣纸投影 */
+  --shadow-ethereal: 0 4px 20px rgba(30, 34, 31, 0.05);
+  --shadow-elevated: 0 10px 28px rgba(30, 34, 31, 0.08);
+  --shadow-floating: 0 16px 38px rgba(30, 34, 31, 0.12);
 
   /* 字体系统 */
   --font-serif: "Noto Serif SC", "Songti SC", "Source Han Serif SC", "STSong", Georgia, serif;
@@ -49,10 +49,10 @@
   --font-mono: "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
 
   --radius-xs: 6px;
-  --radius-sm: 10px;
-  --radius-md: 14px;
-  --radius-lg: 18px;
-  --radius-xl: 24px;
+  --radius-sm: 9px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
   --radius-full: 9999px;
 }
 
@@ -63,12 +63,14 @@
 }
 
 /* ==========================================================================
-   页面素雅素纸背景 (Clean Scholar Alabaster Canvas)
+   素宣墨竹清风画卷背景 (Xuan Paper & Ink-Wash Bamboo Backdrop)
    ========================================================================== */
 body.mist-mountain-theme {
   font-family: var(--font-sans);
-  background: var(--bg-gradient);
-  color: var(--color-ink-deep);
+  background:
+    url("../img/bamboo_xuan_bg.jpg?v=20261203_inkwash_v14") center center / cover no-repeat fixed,
+    #f4f2ea;
+  color: #1f2321;
   min-height: 100vh;
   overflow: hidden;
   position: relative;
@@ -105,9 +107,9 @@ body.mist-mountain-theme {
   z-index: 200;
   min-height: 58px;
   height: 58px;
-  background: #ffffff;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255, 255, 252, 0.84);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   border: 1px solid var(--color-silk-border-strong);
   border-radius: var(--radius-lg);
   display: flex;
@@ -127,18 +129,21 @@ body.mist-mountain-theme {
 }
 
 .seal-mark {
-  width: 38px;
-  height: 38px;
-  border-radius: var(--radius-sm);
-  background: linear-gradient(135deg, #10302a, #1b4d44);
-  color: #ffffff;
+  width: 36px;
+  height: 36px;
+  border-radius: 5px;
+  background: linear-gradient(150deg, #a1342c, #82241d);
+  color: #faf7f0;
   display: grid;
   place-items: center;
   font-family: var(--font-serif);
-  font-size: 1.18rem;
+  font-size: 1.24rem;
   font-weight: 900;
-  box-shadow: 0 3px 10px rgba(16, 48, 42, 0.3);
-  border: 1px solid rgba(179, 120, 48, 0.6);
+  box-shadow:
+    inset 0 0 0 2px #8e2a23,
+    inset 0 0 0 3px rgba(250, 246, 238, 0.72),
+    0 2px 6px rgba(130, 36, 29, 0.18);
+  border: 1px solid rgba(118, 28, 22, 0.65);
   cursor: pointer;
   transition: all 0.25s ease;
   flex-shrink: 0;
@@ -3212,4 +3217,543 @@ body.mist-mountain-theme {
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   padding-top: 6px;
   margin-top: 6px;
+}
+
+/* ==========================================================================
+   宋画纯水墨 · 素宣墨竹烟岚（清雅象牙宣纸 + 焦淡墨线 + 朱砂印章）
+   ========================================================================== */
+body.mist-mountain-theme .app-container {
+  padding: 12px 28px 18px 28px;
+  gap: 12px;
+}
+
+/* 1. 顶栏去噪留白：极简素雅，将右上角整片墨竹烟岚完整释放 */
+body.mist-mountain-theme .app-header {
+  position: relative;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(45, 48, 46, 0.14) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 0 4px 6px 4px;
+  min-height: 54px;
+  height: 54px;
+}
+
+body.mist-mountain-theme .header-center-nav {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* 隐藏顶栏喧宾夺主的彩点药丸与“科研研讨空间”徽章（保留 DOM 供 JS 静默更新） */
+body.mist-mountain-theme .brand-badge,
+body.mist-mountain-theme .cluster-status-pills {
+  display: none !important;
+}
+
+body.mist-mountain-theme .header-title {
+  gap: 1px;
+}
+
+body.mist-mountain-theme .brand-title {
+  font-family: var(--font-serif);
+  font-size: 1.24rem;
+  letter-spacing: 0.08em;
+  color: #1c1f1e !important;
+}
+
+body.mist-mountain-theme .poetic-verse {
+  display: block !important;
+  font-family: var(--font-serif);
+  font-size: 0.72rem;
+  color: #6e726e;
+  font-style: normal;
+  border-left: none;
+  padding-left: 0;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+}
+
+body.mist-mountain-theme .header-actions {
+  gap: 8px;
+}
+
+body.mist-mountain-theme .btn-ink-minimal {
+  background: rgba(245, 243, 237, 0.62) !important;
+  border: 1px solid rgba(45, 52, 48, 0.18) !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+  color: #2c3531 !important;
+  font-family: var(--font-serif);
+  font-size: 0.78rem !important;
+  font-weight: 600 !important;
+  padding: 4px 11px !important;
+  backdrop-filter: blur(4px);
+}
+
+body.mist-mountain-theme .btn-ink-minimal:hover {
+  background: rgba(245, 243, 237, 0.92) !important;
+  border-color: rgba(38, 74, 62, 0.45) !important;
+  color: #1d3b31 !important;
+}
+
+body.mist-mountain-theme .voice-picker-in-menu {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  justify-content: flex-start !important;
+  gap: 5px;
+  padding: 4px 10px 6px 10px !important;
+  margin: 0 0 4px 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  width: 100% !important;
+  box-sizing: border-box !important;
+  text-align: left !important;
+}
+
+body.mist-mountain-theme .voice-picker-in-menu .voice-picker-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  color: #464c49;
+  font-weight: 600;
+  text-align: left;
+  padding: 0;
+  margin: 0;
+}
+
+body.mist-mountain-theme .voice-picker-in-menu .voice-select-dropdown {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box;
+  font-size: 0.75rem;
+  padding: 5px 8px;
+  border: 1px solid rgba(152, 148, 138, 0.42) !important;
+  border-radius: 5px !important;
+  color: #242826;
+  text-align: left;
+}
+
+/* 2. 左右侧栏：通透薄宣，左下与右侧自然透出淡墨竹影 */
+body.mist-mountain-theme .sidebar-left,
+body.mist-mountain-theme .sidebar-right {
+  background: rgba(244, 242, 236, 0.56) !important;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  border: 1px solid rgba(152, 148, 138, 0.34) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .sidebar-section {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(45, 48, 46, 0.1) !important;
+  border-radius: 0 !important;
+  padding: 8px 4px 10px 4px;
+}
+
+body.mist-mountain-theme .sidebar-section:last-child {
+  border-bottom: none !important;
+}
+
+body.mist-mountain-theme .sidebar-section h3,
+body.mist-mountain-theme .section-header h3 {
+  font-family: var(--font-serif);
+  color: #222624 !important;
+  letter-spacing: 0.04em;
+}
+
+/* 左侧会话与书目：无边框纯文字素雅列表（仅选中态淡墨灰底） */
+body.mist-mountain-theme .session-item,
+body.mist-mountain-theme .doc-item {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .session-item:hover,
+body.mist-mountain-theme .doc-item:hover {
+  background: rgba(45, 48, 46, 0.06) !important;
+}
+
+body.mist-mountain-theme .session-item.active {
+  background: rgba(45, 48, 46, 0.1) !important;
+  border-color: transparent !important;
+  color: #161918 !important;
+  font-weight: 700;
+}
+
+body.mist-mountain-theme .upload-dropzone {
+  background: rgba(244, 242, 236, 0.52) !important;
+  border: 1px dashed rgba(132, 130, 120, 0.42) !important;
+  border-radius: 5px !important;
+}
+
+body.mist-mountain-theme .meeting-stream-feed {
+  background: rgba(244, 242, 236, 0.48) !important;
+  border: 1px solid rgba(152, 148, 138, 0.28) !important;
+  border-radius: 5px !important;
+}
+
+body.mist-mountain-theme .btn-new-chat,
+body.mist-mountain-theme .btn-new-session {
+  background: #264a3e !important;
+  color: #f7f5ef !important;
+  border: 1px solid #264a3e !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+  font-family: var(--font-serif);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  padding: 7px 10px;
+}
+
+body.mist-mountain-theme .btn-new-chat:hover,
+body.mist-mountain-theme .btn-new-session:hover {
+  background: #1d3b31 !important;
+}
+
+/* 3. 中央核心阅读/推导素宣纸面：更高通透度的护眼温润宣纸，隐约透出画卷底韵 */
+body.mist-mountain-theme .center-stage {
+  background: rgba(245, 243, 237, 0.72) !important;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  border: 1px solid rgba(152, 148, 138, 0.34) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .chat-feed,
+body.mist-mountain-theme .tab-content,
+body.mist-mountain-theme .evidence-feed,
+body.mist-mountain-theme .mindmap-toolbar,
+body.mist-mountain-theme .right-tab-btn,
+body.mist-mountain-theme .right-tab-btn.active,
+body.mist-mountain-theme .scholar-hero-bar,
+body.mist-mountain-theme .chat-input-container,
+body.mist-mountain-theme .right-tabs {
+  background: transparent !important;
+  border-color: rgba(152, 148, 138, 0.26) !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .right-tab-btn.active {
+  color: #1f3f35 !important;
+  border-bottom: 2px solid #264a3e !important;
+}
+
+/* 隐藏输入框上方花哨快捷胶囊，让底部回归宋画安静素雅 */
+body.mist-mountain-theme .prompt-chips {
+  display: none !important;
+}
+
+body.mist-mountain-theme .chat-input-form {
+  background: rgba(247, 245, 240, 0.84) !important;
+  border: 1px solid rgba(142, 138, 128, 0.38) !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .btn-send {
+  background: #264a3e !important;
+  color: #f7f5ef !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+  font-family: var(--font-serif);
+}
+
+body.mist-mountain-theme .btn-send:hover {
+  background: #1d3b31 !important;
+}
+
+body.mist-mountain-theme .welcome-scroll-card {
+  background: rgba(245, 243, 237, 0.64) !important;
+  border: 1px solid rgba(152, 148, 138, 0.34) !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .welcome-scroll-card::before {
+  background: linear-gradient(90deg, transparent, #264a3e, #96322b, #264a3e, transparent) !important;
+  height: 2px;
+}
+
+body.mist-mountain-theme .message-bubble.agent .msg-card {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid rgba(152, 148, 138, 0.22) !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+
+body.mist-mountain-theme .message-bubble.user .msg-card {
+  background: #2b4d42 !important;
+  color: #f7f5ef !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+}
+
+/* 4. 经典物理期刊三线表与温润宋体学术标题 */
+body.mist-mountain-theme .markdown-body-text h1,
+body.mist-mountain-theme .markdown-body-text h2,
+body.mist-mountain-theme .markdown-body-text h3,
+body.mist-mountain-theme .active-session-title,
+body.mist-mountain-theme .right-tab-btn {
+  font-family: var(--font-serif);
+  color: #1c201e !important;
+}
+
+body.mist-mountain-theme .markdown-body-text table {
+  border-collapse: collapse !important;
+  border-top: 1.5px solid #242826 !important;
+  border-bottom: 1.5px solid #242826 !important;
+  background: transparent !important;
+}
+
+body.mist-mountain-theme .markdown-body-text th {
+  background: transparent !important;
+  border: none !important;
+  border-bottom: 1px solid #595e5b !important;
+  font-family: var(--font-serif);
+  color: #1a1e1c !important;
+}
+
+body.mist-mountain-theme .markdown-body-text td {
+  border: none !important;
+  border-bottom: 1px solid rgba(45, 48, 46, 0.12) !important;
+  background: transparent !important;
+}
+
+body.mist-mountain-theme .mindmap-container,
+body.mist-mountain-theme .evidence-card {
+  background: rgba(245, 243, 237, 0.58) !important;
+  border-color: rgba(152, 148, 138, 0.34) !important;
+  border-radius: 5px !important;
+  box-shadow: none !important;
+}
+
+/* 右侧证据与页码：强制防长文件名/宽原图撑破横向溢出 + 原图快照正片叠底融入宣纸 */
+body.mist-mountain-theme .evidence-list {
+  overflow-x: hidden !important;
+}
+
+body.mist-mountain-theme .evidence-card {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  flex-shrink: 0 !important;
+  height: auto !important;
+  box-sizing: border-box !important;
+}
+
+body.mist-mountain-theme .evidence-card-header,
+body.mist-mountain-theme .evidence-source,
+body.mist-mountain-theme .evidence-text {
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
+  max-width: 100% !important;
+}
+
+body.mist-mountain-theme .evidence-img-box,
+body.mist-mountain-theme .evidence-image-container {
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+  background: #f4f2ec !important;
+  border-color: rgba(152, 148, 138, 0.34) !important;
+}
+
+body.mist-mountain-theme .evidence-thumbnail,
+body.mist-mountain-theme .evidence-card img,
+body.mist-mountain-theme .evidence-image-container img,
+body.mist-mountain-theme .evidence-snapshot-img {
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  display: block;
+  mix-blend-mode: multiply;
+  background: transparent !important;
+}
+
+/* 彻底清除所有剩余纯白 #ffffff 控件/按钮/下拉/选中态，统一清雅象牙宣纸阶调 */
+body.mist-mountain-theme .nav-tab-btn:focus,
+body.mist-mountain-theme .nav-tab-btn:focus-visible,
+body.mist-mountain-theme button:focus-visible {
+  outline: none !important;
+}
+
+body.mist-mountain-theme .right-tabs .tab-btn,
+body.mist-mountain-theme .right-tabs .tab-btn.active,
+body.mist-mountain-theme .right-tabs .tab-btn:hover,
+body.mist-mountain-theme .right-tabs .right-tab-btn,
+body.mist-mountain-theme .right-tabs .right-tab-btn.active,
+body.mist-mountain-theme .right-tabs .right-tab-btn:hover {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .right-tabs .tab-btn.active {
+  color: #1f3f35 !important;
+  border-bottom: 2px solid #264a3e !important;
+}
+
+body.mist-mountain-theme .stream-log-container,
+body.mist-mountain-theme .stream-item,
+body.mist-mountain-theme .scope-tab-btn:not(.active),
+body.mist-mountain-theme .mindmap-scope-tabs {
+  background: rgba(243, 241, 235, 0.68) !important;
+  border-color: rgba(152, 148, 138, 0.32) !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .scope-tab-btn.active {
+  background: #264a3e !important;
+  color: #f7f5ef !important;
+  border-color: #264a3e !important;
+}
+
+body.mist-mountain-theme .btn-action-sm,
+body.mist-mountain-theme .action-btn-mini,
+body.mist-mountain-theme .btn-icon-text,
+body.mist-mountain-theme .voice-picker-box,
+body.mist-mountain-theme .voice-select-dropdown,
+body.mist-mountain-theme .header-dropdown-menu,
+body.mist-mountain-theme .mindmap-scope-bar,
+body.mist-mountain-theme .mindmap-scope-btn,
+body.mist-mountain-theme .mindmap-action-btn,
+body.mist-mountain-theme .msg-action-chip,
+body.mist-mountain-theme .btn-replay-audio,
+body.mist-mountain-theme .welcome-chip,
+body.mist-mountain-theme .welcome-scroll-card,
+body.mist-mountain-theme .meeting-stream-feed,
+body.mist-mountain-theme select,
+body.mist-mountain-theme input[type="text"],
+body.mist-mountain-theme input[type="number"],
+body.mist-mountain-theme textarea {
+  background-color: rgba(244, 242, 236, 0.82) !important;
+  border-color: rgba(152, 148, 138, 0.36) !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .btn-action-sm:hover,
+body.mist-mountain-theme .action-btn-mini:hover,
+body.mist-mountain-theme .mindmap-scope-btn:hover,
+body.mist-mountain-theme .msg-action-chip:hover {
+  background-color: rgba(234, 232, 225, 0.92) !important;
+  border-color: rgba(38, 74, 62, 0.42) !important;
+}
+
+body.mist-mountain-theme .mindmap-scope-btn.active {
+  background-color: #264a3e !important;
+  color: #f7f5ef !important;
+  border-color: #264a3e !important;
+}
+
+body.mist-mountain-theme .header-dropdown-menu {
+  min-width: 220px;
+  background-color: rgba(246, 244, 238, 0.96) !important;
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(152, 148, 138, 0.36) !important;
+  border-radius: 6px !important;
+}
+
+/* 全站剩余组件一次性清白：Mermaid 架构图、独立公式块、学术图表、导图卡片、系统设置与全屏预览弹窗 */
+body.mist-mountain-theme .math-display-wrap,
+body.mist-mountain-theme .mermaid-diagram-card,
+body.mist-mountain-theme .figure-card-header,
+body.mist-mountain-theme .mermaid-flowchart,
+body.mist-mountain-theme .mermaid-raw-fallback,
+body.mist-mountain-theme .academic-chart-box,
+body.mist-mountain-theme .chart-raw-json-panel,
+body.mist-mountain-theme .msg-mindmap-card,
+body.mist-mountain-theme .preview-img-wrapper,
+body.mist-mountain-theme .node-box,
+body.mist-mountain-theme .cluster-node,
+body.mist-mountain-theme .orbit-card {
+  background: rgba(242, 240, 234, 0.82) !important;
+  border-color: rgba(152, 148, 138, 0.36) !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .mermaid-flowchart svg {
+  mix-blend-mode: multiply;
+}
+
+body.mist-mountain-theme .mermaid-flowchart .edgeLabel span,
+body.mist-mountain-theme .mermaid-flowchart .edgeLabel p,
+body.mist-mountain-theme .mermaid-flowchart .edgeLabel div {
+  background: #f2f0ea !important;
+}
+
+body.mist-mountain-theme .btn-fig-export,
+body.mist-mountain-theme .btn-fig-zoom,
+body.mist-mountain-theme .btn-chart-action,
+body.mist-mountain-theme .stage-action-btn,
+body.mist-mountain-theme .mindmap-turn-select,
+body.mist-mountain-theme #image-preview-modal .modal-zoom-btn,
+body.mist-mountain-theme #image-preview-modal .modal-close {
+  background: rgba(244, 242, 236, 0.88) !important;
+  border-color: rgba(152, 148, 138, 0.38) !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .settings-modal-card,
+body.mist-mountain-theme .settings-modal-header,
+body.mist-mountain-theme .settings-section,
+body.mist-mountain-theme .settings-model-row,
+body.mist-mountain-theme .settings-modal-footer,
+body.mist-mountain-theme .mindmap-modal-card,
+body.mist-mountain-theme .mindmap-modal-body,
+body.mist-mountain-theme .orchestration-modal-card,
+body.mist-mountain-theme .orchestration-header,
+body.mist-mountain-theme #image-preview-modal .modal-content,
+body.mist-mountain-theme #image-preview-modal .modal-header,
+body.mist-mountain-theme #image-preview-modal .modal-body,
+body.mist-mountain-theme #image-preview-modal .modal-svg-container {
+  background: #f4f2ec !important;
+  border-color: rgba(152, 148, 138, 0.38) !important;
+}
+
+body.mist-mountain-theme #image-preview-modal img {
+  background: #f4f2ec !important;
+  mix-blend-mode: multiply;
+}
+
+/* 全局竖向/横向滚动条统一去白底轨道，改为极细半透明素墨滑块 */
+body.mist-mountain-theme * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(82, 86, 84, 0.34) transparent;
+}
+
+body.mist-mountain-theme ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+body.mist-mountain-theme ::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+
+body.mist-mountain-theme ::-webkit-scrollbar-thumb {
+  background: rgba(82, 86, 84, 0.32);
+  border-radius: 999px;
+}
+
+body.mist-mountain-theme ::-webkit-scrollbar-thumb:hover {
+  background: rgba(36, 40, 38, 0.55);
+}
+
+body.mist-mountain-theme ::-webkit-scrollbar-corner {
+  background: transparent !important;
 }
