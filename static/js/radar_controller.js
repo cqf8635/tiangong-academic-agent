@@ -579,8 +579,13 @@ class TianGongRadarController {
         .map((c) => `<span class="paper-cat-badge ${c === primaryCat ? "" : "secondary"}">${c}</span>`)
         .join(" ");
 
-      // 作者列表
-      const authorsStr = (paper.authors || []).join(", ") || "佚名学者";
+      // 作者列表与标题统一走全局 TeX 变音符与公式清洗（如 Du\v{s}an Suboti\'{c} -> Dušan Subotić）
+      const cleanText = (t) =>
+        typeof window.cleanAcademicMathText === "function"
+          ? window.cleanAcademicMathText(t || "")
+          : (t || "");
+      const authorsStr = cleanText((paper.authors || []).join(", ")) || "佚名学者";
+      const cleanedTitle = cleanText(paper.title || "");
 
       // 智能查找该子学科中文名
       let catZh = "";
@@ -629,7 +634,7 @@ class TianGongRadarController {
           <span class="paper-date-tag" title="arXiv 今日全网公开上线批次 (作者封稿于 ${publishedDate})">${dateLabel}</span>
           ${catTags}
         </div>
-        <h3 class="radar-paper-title">${paper.title}</h3>
+        <h3 class="radar-paper-title">${cleanedTitle}</h3>
         <div class="radar-paper-authors">👤 著撰：${authorsStr}</div>
         <div class="radar-ai-summary-box">
           <div class="summary-meta-header">

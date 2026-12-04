@@ -272,6 +272,9 @@
     if (layoutRadar) layoutRadar.style.display = 'none';
     layoutReader.style.display = 'grid';
 
+    if (state.mode === 'pdf' && state.filename && !targetFilename) {
+      requestAnimationFrame(() => applyPdfZoom());
+    }
     loadDocumentList(targetFilename);
   }
 
@@ -601,6 +604,9 @@
   bindPanelResizer('reader-resizer-right', 'right');
 
   async function loadDocumentList(autoSelectFilename = null) {
+    if (docListEl && !state.docs.length) {
+      docListEl.innerHTML = '<div style="font-size:0.75rem;color:#64748b;padding:8px;">⏳ 正在加载本地经卷书目...</div>';
+    }
     try {
       const resp = await fetch('/api/documents');
       const data = await resp.json();
@@ -721,8 +727,10 @@
   }
 
   function getPdfPagePixelWidth() {
-    const availW = (viewportEl ? viewportEl.clientWidth : 900) - 52;
-    const baseW = Math.max(420, Math.min(availW, 860));
+    const rawW = viewportEl ? viewportEl.clientWidth : 0;
+    // 若阅读画布尚未完成首次布局（clientWidth=0 或极小），回退到舒适阅读基准宽度，避免被锁死在 420px 缩略图
+    const availW = rawW >= 260 ? rawW - 48 : 820;
+    const baseW = Math.max(460, Math.min(availW, 920));
     return Math.round(baseW * state.zoom);
   }
 
@@ -1032,6 +1040,21 @@
     });
     if (zoomLabelEl) zoomLabelEl.textContent = `${Math.round(state.zoom * 100)}%`;
     scrollToPdfPage(curPage, false);
+  }
+
+  // 监听阅读视口尺寸变化（如切回标签页从 0 -> 真实宽度、或窗口缩放），自动重算 PDF 宽度，杜绝初始缩成窄条
+  if (viewportEl && typeof ResizeObserver !== 'undefined') {
+    let lastVpW = 0;
+    let vpResizeRaf = null;
+    const vpRo = new ResizeObserver(() => {
+      const curW = viewportEl.clientWidth;
+      if (curW < 260 || Math.abs(curW - lastVpW) < 12) return;
+      lastVpW = curW;
+      if (state.mode !== 'pdf') return;
+      if (vpResizeRaf) cancelAnimationFrame(vpResizeRaf);
+      vpResizeRaf = requestAnimationFrame(() => applyPdfZoom());
+    });
+    vpRo.observe(viewportEl);
   }
 
   function renderSectionsView(sections) {

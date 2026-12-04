@@ -1394,135 +1394,220 @@ class UniversalDocumentRAGEngine:
 
 
 def sanitize_topic_title(raw_title: str) -> str:
-    """智能清洗用户口语提问，提炼凝练、专业的学术主题主名称（保留真实研究核心问题，绝不暴力覆盖）"""
+    """智能清洗用户口语提问与多行长提示词，提炼严格单行、凝练专业的学术导图主名称"""
     if not raw_title:
         return "核心学术脉络导图"
 
-    raw = raw_title.strip()
-    # 提取书名号中的文献名（保留用于前缀，但绝不覆盖实际问题）
+    raw = str(raw_title).strip()
+
+    # 1. 优先识别天工雷达「兰台问道」或带摘要的多行长提问，直接提取论文题名
+    m_zh = re.search(r"【题名华译】[：:]\s*([^\n【]+)", raw)
+    m_book = re.search(r"[《〈]([^》〉\n]+)[》〉]", raw)
     book_prefix = ""
-    m_book = re.search(r"[《〈]([^》〉]+)[》〉]", raw)
-    if m_book:
+    if m_zh and m_zh.group(1).strip():
+        book_prefix = f"《{m_zh.group(1).strip()}》"
+    elif m_book and m_book.group(1).strip():
         book_prefix = f"《{m_book.group(1).strip()}》"
 
-    # 清除前导“根据《...》专著/论文/教材”等前缀引用
-    cleaned = re.sub(r"^(根据|结合|按照|基于)?[《〈][^》〉]+[》〉][专著论文教材材料资料]*[，,、\s]*", "", raw)
-    # 清理开头问候词与口语提示
+    if book_prefix and (
+        re.search(r"【核心摘要】|【核心要旨】|天工雷达学术论文|1\.\s*【核心思想】", raw)
+        or "\n" in raw
+        or len(raw) > 120
+    ):
+        short_book = book_prefix if len(book_prefix) <= 48 else book_prefix[:46] + "…》"
+        return f"{short_book} 知识脉络导图"
+
+    # 2. 通用提问：严格仅取首行并清洗口语词，杜绝换行污染 Markdown 标题
+    first_line = raw.splitlines()[0].strip()
+    first_line = re.sub(r"【(?:核心摘要|核心要旨|题名华译)】.*$", "", first_line).strip()
+    cleaned = re.sub(r"^(根据|结合|按照|基于)?[《〈][^》〉]+[》〉][专著论文教材材料资料]*[，,、\s]*", "", first_line)
     cleaned = re.sub(r"^(你好[，,、\s]*|您好[，,、\s]*|请问[，,、\s]*|请[您]?|帮我|麻烦|我想知道|我想了解|能不能|可以|请详细|详细|请)", "", cleaned)
     cleaned = re.sub(r"^(这个|该|这份|本篇|相关|关于)*", "", cleaned)
     cleaned = re.sub(r"^(介绍|分析|概述|总结|推导|解析|解释|梳理|盘点|对比)[一下]*", "", cleaned)
-    # 清理末尾提问形式与图表修饰词
     cleaned = re.sub(r"(用流程图直观展示|用流程图展示|流程图直观展示|直观展示|用图表展示|用图表对比|用图表|流程图|架构图|大体内容|大概是整理了什么|整理了什么|主要讲了什么|讲的是什么|核心内容|大概内容|大体介绍|主要内容|概述一下|总结一下|介绍一下|是什么|怎么样|怎么做|如何|为什么|有何区别|核心要点|要旨|有哪些|？|\?|。|！|!)+$", "", cleaned)
     cleaned = re.sub(r"(资源里面|文件里面|文档里面|切片里面|内容里面|里面|中|之中|关于)*$", "", cleaned)
     cleaned = re.sub(r"(资源|文档|文件|材料|课件|讲义|这本书|该书|该文献|这篇论文)$", "", cleaned)
     cleaned = cleaned.strip("，,、：: 里的中关于 ")
 
-    # 如果清洗后有具体的子问题或特定探讨方向
     if cleaned and len(cleaned) >= 2:
-        if book_prefix and not cleaned.startswith("《"):
-            return f"{book_prefix}{cleaned} 知识架构导图"
-        return f"{cleaned} 知识架构导图"
+        result = f"{book_prefix}{cleaned}" if (book_prefix and not cleaned.startswith("《")) else cleaned
+        if len(result) > 46:
+            result = result[:44] + "…"
+        return f"{result} 知识架构导图"
 
-    # 仅当用户未提具体问题、纯粹查询书籍时才降级为书籍概览精要
     if book_prefix:
-        return f"{book_prefix}知识架构精要"
+        short_book = book_prefix if len(book_prefix) <= 48 else book_prefix[:46] + "…》"
+        return f"{short_book} 知识架构精要"
 
     return "研讨核心脉络导图"
 
 
+def _condense_mindmap_node(text: str, max_len: int = 96) -> str:
+    """将长句要点精炼为适合思维导图节点的单行文本，同时保护行内 $...$ 公式不被腰斩"""
+    s = re.sub(r"\s+", " ", str(text or "")).strip()
+    s = re.sub(r"[;；。]+$", "", s)
+    if len(s) <= max_len:
+        return s
+    # 优先在句末标点截断
+    cut = s[:max_len]
+    for sep in ("。", "；", ";", "，", ", "):
+        pos = cut.rfind(sep)
+        if pos >= int(max_len * 0.55):
+            cut = cut[:pos]
+            break
+    # 防止截断落在未闭合的 $...$ 公式中间
+    if cut.count("$") % 2 == 1:
+        last_dollar = cut.rfind("$")
+        if last_dollar > 12:
+            cut = cut[:last_dollar].rstrip("（(，,：: ")
+    return cut.rstrip("，,、：:;；。 ") + "…"
+
+
 def extract_answer_mindmap(answer_md: str, topic_title: str = "当前研讨核心脉络") -> str:
-    """将导师的 Markdown 回答智能转译为层级严密的思维导图 Markmap 结构 (彻底过滤代码块与表格脏数据)"""
-    clean_title = sanitize_topic_title(topic_title)
+    """将导师的 Markdown 回答智能转译为层级严密、内容完整的思维导图 Markmap 结构"""
+    clean_title = sanitize_topic_title(topic_title).replace("\r", " ").replace("\n", " ").strip()
     if not answer_md:
         return f"# 🧠 {clean_title}\n- 暂无研讨内容"
 
+    raw_lines = str(answer_md).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+    # 预扫描正文最小 Markdown 标题层级（例如正文主章节为 ## 1.~7. 时，min_md_level = 2）
+    min_md_level = 6
+    scan_code = False
+    for rl in raw_lines:
+        st = rl.strip()
+        if st.startswith("```"):
+            scan_code = not scan_code
+            continue
+        if scan_code:
+            continue
+        mh = re.match(r"^(#{1,5})\s+(.+)$", st)
+        if mh:
+            min_md_level = min(min_md_level, len(mh.group(1)))
+    if min_md_level == 6:
+        min_md_level = 2
+
     lines = [f"# 🧠 {clean_title}"]
     current_section = None
+    section_items_count = 0
+    skip_references_section = False
     in_code_block = False
+    in_math_block = False
 
-    for raw_line in answer_md.split("\n"):
+    def _is_caption_line(txt: str) -> bool:
+        return bool(re.match(r"^(?:表|图|Table|Figure|Fig\.?)\s*\d+", txt, re.IGNORECASE))
+
+    for raw_line in raw_lines:
         line = raw_line.strip()
         if not line:
             continue
 
-        # 代码块隔离：彻底跳过 Mermaid、Chart、代码等内容，绝不抽入思维导图
+        # 代码块隔离：彻底跳过 Mermaid、Chart、代码等内容
         if line.startswith("```"):
             in_code_block = not in_code_block
             continue
         if in_code_block:
             continue
 
-        # 过滤表格行（含表格分隔符、三线表行等，绝不作为导图节点）
+        # 独立多行公式块隔离：$$ ... $$ 或 \[ ... \]
+        if line in ("$$", "\\[", "\\]"):
+            in_math_block = not in_math_block if line != "\\]" else False
+            continue
+        if line.startswith("$$") and line.endswith("$$") and len(line) > 4:
+            continue
+        if line.startswith("$$") or line.startswith("\\["):
+            in_math_block = True
+            continue
+        if in_math_block:
+            if line.endswith("$$") or line.endswith("\\]"):
+                in_math_block = False
+            continue
+
+        # 过滤水平分割线与表格行
+        if re.match(r"^[-*_]{3,}$", line):
+            continue
         if line.startswith("|") or "| ---" in line or line.count("|") >= 2:
             continue
 
-        # 过滤独立公式块定界符
-        if line.startswith("$$") or line.startswith("\\[") or line.startswith("\\]"):
-            continue
-
-        # 1. 智能兼容解析 ASCII 字符树 (如 ├── 1. 基础对象, | ├── 1.1 纯态)
+        # 1. 兼容解析 ASCII 字符树
         m_tree = re.match(r"^([\|│\s]*)(?:[├└]──|\+-+)\s*(.+)$", line)
         if m_tree:
             indent_str = m_tree.group(1)
-            content = m_tree.group(2).strip()
+            content = _condense_mindmap_node(m_tree.group(2).strip(), 96)
             pipes = indent_str.count("|") + indent_str.count("│")
             if pipes == 0:
                 lines.append(f"## {content}")
                 current_section = content
+                section_items_count = 0
             elif pipes == 1:
                 lines.append(f"### {content}")
                 current_section = content
+                section_items_count = 0
             else:
                 indent_spaces = "  " * (pipes - 1)
                 lines.append(f"{indent_spaces}- {content}")
+                section_items_count += 1
             continue
 
-        # 2. 匹配标准 Markdown 标题: #, ##, ###, ####
+        # 2. 匹配标准 Markdown 标题（按正文最小标题层级相对归一化，保证主章节稳落 ## 二级）
         m_head = re.match(r"^(#{1,5})\s+(.+)$", line)
         if m_head:
-            hashes = m_head.group(1)
-            txt = m_head.group(2).strip()
-            txt = re.sub(r"[：:;；。]+$", "", txt)
-            level = min(len(hashes), 3) + 1  # 映射到 ##, ###, ####
-            lines.append(f"{'#' * level} {txt}")
+            h_len = len(m_head.group(1))
+            txt = re.sub(r"[：:;；。]+$", "", m_head.group(2).strip())
+            if re.search(r"参考资料|参考文献|参考链接|References", txt, re.IGNORECASE):
+                skip_references_section = True
+                continue
+            skip_references_section = False
+            if _is_caption_line(txt):
+                continue
+            target_level = min(4, max(2, 2 + (h_len - min_md_level)))
+            lines.append(f"{'#' * target_level} {_condense_mindmap_node(txt, 72)}")
             current_section = txt
+            section_items_count = 0
             continue
 
-        # 3. 匹配加粗标题
-        m_bold_head = re.match(r"^\*\*([0-9\.\s一二三四五六七八九十]*[^*]+)\*\*", line)
-        if m_bold_head and (len(line) < 60 or m_bold_head.group(1).strip() == line.strip("* ")):
-            txt = m_bold_head.group(1).strip()
-            txt = re.sub(r"[：:;；。]+$", "", txt)
-            if re.match(r"^[0-9一二三四五六七八九十]+[\.、\s]", txt):
-                lines.append(f"## {txt}")
-            elif re.match(r"^[0-9]+\.[0-9]+", txt):
-                lines.append(f"### {txt}")
+        if skip_references_section:
+            continue
+
+        # 3. 匹配独立加粗子标题（过滤“表 1 / 图 1”等图表题注，且永不高于当前主章节 ##）
+        m_bold_head = re.match(r"^\*\*([^*]+)\*\*$", line)
+        if m_bold_head and len(line) <= 72:
+            txt = re.sub(r"[：:;；。]+$", "", m_bold_head.group(1).strip())
+            if _is_caption_line(txt):
+                continue
+            if re.match(r"^[0-9一二三四五六七八九十]+[\.、\s]", txt) and not current_section:
+                lines.append(f"## {_condense_mindmap_node(txt, 72)}")
             else:
-                lines.append(f"## {txt}")
+                lines.append(f"### {_condense_mindmap_node(txt, 72)}")
             current_section = txt
+            section_items_count = 0
             continue
 
-        # 4. 匹配列表项: - 或 * 或 1. 2. 3.
+        # 4. 匹配列表项: - 或 * 或 1. 2. 3.（保留全部实质要点，超长智能精炼而非丢弃）
         m_list = re.match(r"^([-\*]|\d+[\.、])\s+(.+)$", line)
         if m_list:
             item_text = m_list.group(2).strip()
-            item_text = re.sub(r"[;；。]+$", "", item_text)
-            if "|" in item_text:
+            if "|" in item_text or re.match(r"^\[?\d+\]?\s*\[", item_text):
                 continue
-            if len(item_text) < 120:
-                if not current_section:
-                    lines.append("## 核心要点概览")
-                    current_section = "核心要点概览"
-                lines.append(f"- {item_text}")
-            continue
-
-        # 5. 匹配重点强调短句（如 Markdown 粗体短句或强调要点）
-        if re.match(r"^(\*\*[^\*]+\*\*|\d+[\.、]|\([0-9a-zA-Z]\))", line) and len(line) < 80 and not line.startswith("<") and "|" not in line:
-            clean_short = re.sub(r"[;；。]+$", "", line)
             if not current_section:
                 lines.append("## 核心要点概览")
                 current_section = "核心要点概览"
-            lines.append(f"- {clean_short}")
+                section_items_count = 0
+            if section_items_count < 8:
+                condensed = _condense_mindmap_node(item_text, 98)
+                if condensed:
+                    lines.append(f"- {condensed}")
+                    section_items_count += 1
+            continue
+
+        # 5. 纯段落文字兜底：若当前章节下尚无子节点，抽取段落核心干货句，彻底杜绝空光杆分支
+        if current_section and section_items_count < 2 and len(line) >= 14 and not line.startswith("<") and "|" not in line:
+            if _is_caption_line(line) or line.startswith(">"):
+                continue
+            condensed = _condense_mindmap_node(line, 98)
+            if condensed:
+                lines.append(f"- {condensed}")
+                section_items_count += 1
 
     if len(lines) <= 1:
         lines.append("## 核心要点概览")

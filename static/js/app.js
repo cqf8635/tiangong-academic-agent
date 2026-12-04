@@ -2446,9 +2446,53 @@ document.addEventListener('DOMContentLoaded', () => {
     }, duration);
   };
 
+  const _TEX_COMBINING_ACCENTS = {
+    "'": '\u0301',
+    '`': '\u0300',
+    '^': '\u0302',
+    '"': '\u0308',
+    '~': '\u0303',
+    '=': '\u0304',
+    '.': '\u0307',
+    u: '\u0306',
+    v: '\u030c',
+    H: '\u030b',
+    c: '\u0327',
+    k: '\u0328',
+    r: '\u030a',
+  };
+
+  function decodeTexAccentsInPlainText(seg) {
+    if (!seg || !seg.includes('\\')) return seg;
+    let t = seg;
+    // 1. 符号类变音转义：\'{c}, \"{o}, \'c, \"o, {\'c} 等
+    t = t.replace(/\{?\\(['`^"~=.])\{?\\?([A-Za-z])\}?\}?/g, (_, acc, ch) => {
+      const comb = _TEX_COMBINING_ACCENTS[acc];
+      const base = ch === 'i' ? 'i' : ch === 'j' ? 'j' : ch;
+      return comb ? (base + comb).normalize('NFC') : _;
+    });
+    // 2. 字母类变音转义：\v{s}, \c{c}, \u{g}, \H{o}, \r{a}, {\v s} 等
+    t = t.replace(/\{?\\([uvHckr])(?:\{\\?([A-Za-z])\}|\s+\\?([A-Za-z]))\}?/g, (_, acc, c1, c2) => {
+      const comb = _TEX_COMBINING_ACCENTS[acc];
+      const ch = c1 || c2;
+      return comb && ch ? (ch + comb).normalize('NFC') : _;
+    });
+    // 3. 常见欧洲特殊字母宏：\l, \L, \o, \O, \aa, \AA, \ae, \AE, \oe, \OE, \ss
+    const specialMap = { l: 'ł', L: 'Ł', o: 'ø', O: 'Ø', aa: 'å', AA: 'Å', ae: 'æ', AE: 'Æ', oe: 'œ', OE: 'Œ', ss: 'ß' };
+    t = t.replace(/\{?\\(aa|AA|ae|AE|oe|OE|ss|[lLoO])(?:\{\}|(?![A-Za-z]))\}?/g, (m, cmd) => specialMap[cmd] || m);
+    return t;
+  }
+
   function cleanEvidenceDisplayText(rawText) {
     let s = String(rawText || '');
     if (!s) return '';
+    // 0. 仅在非 $...$ 数学区解码 arXiv 作者名/标题中的 TeX 变音符（如 Du\v{s}an Suboti\'{c} -> Dušan Subotić）
+    if (s.includes('\\')) {
+      s = s
+        .split(/(\$[^$\n]+\$)/g)
+        .map((seg, idx) => (idx % 2 === 1 ? seg : decodeTexAccentsInPlainText(seg)))
+        .join('');
+    }
     // 1. 清除 arXiv HTML / MathML <annotation> 残留的纯排版宏 \vphantom 与 \smash
     s = s.replace(/\{\\vphantom\{[^{}]*\}\}/g, '').replace(/\\vphantom\{[^{}]*\}/g, '');
     s = s.replace(/\\smash(?:\[[a-z]+\])?\{([^{}]*)\}/g, '$1');

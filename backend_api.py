@@ -937,9 +937,9 @@ async def upload_document(file: UploadFile = File(...)):
     with open(dest_path, "wb") as f:
         shutil.copyfileobj(file.file, f)
 
-    # 自动解析切块入库 (依托全格式解析与最大宽容度兜底)
+    # 自动解析切块入库 (依托全格式解析与最大宽容度兜底，放线程池避免阻塞其他标签页)
     try:
-        chunks_count = rag_engine.ingest_file(dest_path)
+        chunks_count = await asyncio.to_thread(rag_engine.ingest_file, dest_path)
     except Exception as e:
         if dest_path.exists():
             dest_path.unlink()
@@ -954,7 +954,7 @@ async def upload_document(file: UploadFile = File(...)):
 
 
 @app.get("/api/documents")
-async def list_documents():
+def list_documents():
     docs = []
     # 过滤掉元数据 json、临时文件以及隐藏文件，仅呈现正规文献
     ignored_suffixes = {".json", ".tmp", ".bak", ".part", ".crdownload"}
@@ -981,6 +981,10 @@ async def list_synced_documents():
 # ==========================================
 # 2.1 经卷精读：多模态原文阅读与划词/框选伴读接口
 # ==========================================
+# PyMuPDF (fitz) 底层 MuPDF/FreeType C 缓存非线程安全：多线程并发渲染 PDF 必须加互斥锁防段错误 (SIGSEGV)
+_PYMUPDF_LOCK = threading.Lock()
+
+
 def _resolve_upload_doc(filename: str) -> Path:
     safe_name = Path(filename or "").name
     if not safe_name:
@@ -992,13 +996,13 @@ def _resolve_upload_doc(filename: str) -> Path:
 
 
 @app.get("/api/reader/meta")
-async def reader_doc_meta(filename: str):
+def reader_doc_meta(filename: str):
     """获取文档阅读元数据：PDF 返回页数与目录大纲，Word/PPT/EPUB/MD 返回章节结构"""
     doc_path = _resolve_upload_doc(filename)
     ext = doc_path.suffix.lower()
     if ext == ".pdf":
         import fitz
-        with fitz.open(str(doc_path)) as doc:
+        with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
             toc = [
                 {"level": int(item[0]), "title": str(item[1]).strip(), "page": int(item[2])}
                 for item in (doc.get_toc(simple=True) or [])
@@ -1038,7 +1042,7 @@ async def reader_doc_meta(filename: str):
 
 
 @app.get("/api/reader/pdf_page")
-async def reader_pdf_page(filename: str, page: int = 1, scale: float = 2.2):
+def reader_pdf_page(filename: str, page: int = 1, scale: float = 2.2):
     """按高 DPI 原貌渲染 PDF 单页为 PNG，完整保留扫描件、图表与复杂公式"""
     doc_path = _resolve_upload_doc(filename)
     if doc_path.suffix.lower() != ".pdf":
@@ -1049,7 +1053,7 @@ async def reader_pdf_page(filename: str, page: int = 1, scale: float = 2.2):
     except Exception:
         pass
     clamped_scale = max(1.0, min(float(scale or 2.2), 3.5))
-    with fitz.open(str(doc_path)) as doc:
+    with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
         if page < 1 or page > len(doc):
             raise HTTPException(status_code=400, detail=f"页码越界 (1~{len(doc)})")
         pix = doc[page - 1].get_pixmap(matrix=fitz.Matrix(clamped_scale, clamped_scale), alpha=False)
@@ -1062,7 +1066,7 @@ async def reader_pdf_page(filename: str, page: int = 1, scale: float = 2.2):
 
 
 @app.get("/api/reader/pdf_page_text")
-async def reader_pdf_page_text(filename: str, page: int = 1):
+def reader_pdf_page_text(filename: str, page: int = 1):
     """提取 PDF 指定页的文本层与逐行归一化坐标（供前端透明文本层直接划选复制）"""
     doc_path = _resolve_upload_doc(filename)
     if doc_path.suffix.lower() != ".pdf":
@@ -1073,7 +1077,7 @@ async def reader_pdf_page_text(filename: str, page: int = 1):
     except Exception:
         pass
     lines_out = []
-    with fitz.open(str(doc_path)) as doc:
+    with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
         if page < 1 or page > len(doc):
             raise HTTPException(status_code=400, detail=f"页码越界 (1~{len(doc)})")
         page_obj = doc[page - 1]
@@ -1140,7 +1144,7 @@ def _run_reader_multimodal_ask(req: ReaderAskRequest) -> Dict[str, Any]:
     if doc_path.suffix.lower() == ".pdf" and req.page:
         try:
             import fitz
-            with fitz.open(str(doc_path)) as doc:
+            with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
                 if 1 <= req.page <= len(doc):
                     page_text = (doc[req.page - 1].get_text("text") or "").strip()[:3500]
         except Exception:
@@ -1403,7 +1407,7 @@ def _run_reader_in_doc_search(filename: str, q: str, limit: int = 300) -> Dict[s
 
     if doc_path.suffix.lower() == ".pdf":
         import fitz
-        with fitz.open(str(doc_path)) as doc:
+        with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
             for i, page_obj in enumerate(doc, start=1):
                 txt = page_obj.get_text("text") or ""
                 if not txt:
@@ -1834,13 +1838,14 @@ async def get_radar_taxonomy():
 
 @app.post("/api/radar/search")
 async def radar_search(req: RadarSearchRequest):
-    """精准多学科雷达检索，提供子学科分布直方图与高精度文献卡片数据 (支持本地快照离线容灾)"""
+    """精准多学科雷达检索，提供子学科分布直方图与高精度文献卡片数据 (放线程池执行，避免阻塞事件循环与经卷精读)"""
     # 1. 尝试从本地持久化快照中先读取（如果未输入特定搜索词，且是请求第 1 页默认流）
     sub_key = req.sub_categories[0] if (req.sub_categories and len(req.sub_categories) == 1) else "all"
     is_default_browse = (not req.query or not req.query.strip()) and req.start == 0 and req.sort_by == "submittedDate"
 
     try:
-        res = paper_searcher.search_radar(
+        res = await asyncio.to_thread(
+            paper_searcher.search_radar,
             query=req.query,
             major=req.major,
             sub_categories=req.sub_categories,
