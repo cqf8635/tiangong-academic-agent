@@ -2261,8 +2261,17 @@ document.addEventListener('DOMContentLoaded', () => {
       const resp = await fetch('/api/documents/upload', { method: 'POST', body: formData });
       if (!resp.ok) throw new Error('Upload failed');
       const res = await resp.json();
-      progressText.textContent = `✅ 入库成功！生成 ${res.chunks_count} 个切片`;
-      setTimeout(() => { uploadProgress.style.display = 'none'; }, 2000);
+      if (res.duplicate || res.status === 'duplicate') {
+        const existName = res.existing_filename || res.filename || file.name;
+        progressText.textContent = `ℹ️ 已存在相同经卷《${existName}》，已秒速跳过重复入库`;
+        if (typeof window.showAcademicToast === 'function') {
+          window.showAcademicToast(`该经卷与书阁中《${existName}》内容完全一致，已跳过重复入库`, 'info');
+        }
+        setTimeout(() => { uploadProgress.style.display = 'none'; }, 2800);
+      } else {
+        progressText.textContent = `✅ 入库成功！生成 ${res.chunks_count} 个切片`;
+        setTimeout(() => { uploadProgress.style.display = 'none'; }, 2000);
+      }
       loadDocumentList();
     } catch (err) {
       progressText.textContent = `❌ 上传失败: ${err.message}`;

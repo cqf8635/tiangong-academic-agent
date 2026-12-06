@@ -1068,7 +1068,8 @@
   color: var(--color-pine-deep);
 }
 
-/* 宋画松烟油墨 · 天工雷达温润宣纸 + 古籍细墨装帧边统一覆写 */
+/* 全站统一暖宣半透明纸面 · 天工雷达页面与研讨画卷完全同频 */
+body.mist-mountain-theme .radar-card,
 body.mist-mountain-theme .radar-paper-card,
 body.mist-mountain-theme .radar-discipline-shelf,
 body.mist-mountain-theme .radar-header-bar,
@@ -1076,20 +1077,29 @@ body.mist-mountain-theme .radar-distribution-container,
 body.mist-mountain-theme .radar-discipline-bar,
 body.mist-mountain-theme .radar-subdist-panel,
 body.mist-mountain-theme .radar-pagination-bar {
-  background: rgba(247, 244, 237, 0.8) !important;
-  backdrop-filter: blur(3px);
-  border-color: rgba(36, 46, 41, 0.26) !important;
+  background: var(--xuan-panel) !important;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  border-color: var(--xuan-border) !important;
   border-radius: 6px !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 254, 250, 0.76),
-    0 4px 14px rgba(18, 24, 21, 0.055) !important;
+  box-shadow: 0 3px 12px rgba(22, 26, 24, 0.07) !important;
 }
 
 body.mist-mountain-theme .radar-ai-summary-box,
+body.mist-mountain-theme .radar-paper-abstract,
+body.mist-mountain-theme .radar-meta-pill,
+body.mist-mountain-theme .radar-arxiv-badge,
+body.mist-mountain-theme .radar-cat-badge {
+  background: var(--xuan-inner) !important;
+  border-color: var(--xuan-border-soft) !important;
+  box-shadow: none !important;
+}
+
 body.mist-mountain-theme .major-tab-btn:not(.active),
 body.mist-mountain-theme .radar-major-tab-btn:not(.active),
 body.mist-mountain-theme .radar-major-nav-bar button:not(.active),
 body.mist-mountain-theme .radar-select,
+body.mist-mountain-theme .radar-input-group input,
 body.mist-mountain-theme .radar-input-group input:focus,
 body.mist-mountain-theme .btn-paper-action:not(.primary):not([id^="btn-discuss-"]),
 body.mist-mountain-theme .btn-paper-translate,
@@ -1097,8 +1107,8 @@ body.mist-mountain-theme .btn-page,
 body.mist-mountain-theme .dist-chip:not(.active),
 body.mist-mountain-theme .dist-bar-chip:not(.active),
 body.mist-mountain-theme .radar-expr-pill {
-  background: rgba(242, 240, 234, 0.82) !important;
-  border-color: rgba(152, 148, 138, 0.36) !important;
+  background: var(--xuan-control) !important;
+  border-color: var(--xuan-border) !important;
   box-shadow: none !important;
 }
 

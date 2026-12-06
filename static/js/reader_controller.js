@@ -1840,7 +1840,10 @@
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || '上传失败');
         uploadInput.value = '';
-        await loadDocumentList(data.filename);
+        if ((data.duplicate || data.status === 'duplicate') && typeof window.showAcademicToast === 'function') {
+          window.showAcademicToast(`书目中已存在相同经卷《${data.existing_filename || data.filename}》，已直接为您打开`, 'info');
+        }
+        await loadDocumentList(data.existing_filename || data.filename);
       } catch (err) {
         alert(`上传失败: ${err.message}`);
       }

@@ -67,10 +67,18 @@
    素宣墨竹清风画卷背景 (Xuan Paper & Ink-Wash Bamboo Backdrop)
    ========================================================================== */
 body.mist-mountain-theme {
+  --xuan-panel: rgba(246, 242, 234, 0.95);
+  --xuan-inner: rgba(238, 234, 224, 0.90);
+  --xuan-control: rgba(247, 244, 237, 0.96);
+  --xuan-control-hover: rgba(235, 230, 219, 0.98);
+  --xuan-border: rgba(56, 62, 58, 0.42);
+  --xuan-border-soft: rgba(72, 76, 72, 0.24);
+  --xuan-paper-solid: #f4f0e7;
+
   font-family: var(--font-sans);
   background:
-    url("../img/bamboo_xuan_bg.jpg?v=20261206_inkwash_v24") center center / cover no-repeat fixed,
-    #f2efe6;
+    url("../img/bamboo_xuan_bg.jpg?v=20261206_woodblock_v35") center center / cover no-repeat fixed,
+    #f4efe4;
   color: #141917;
   min-height: 100vh;
   overflow: hidden;
@@ -3240,13 +3248,13 @@ body.mist-mountain-theme {
    宋画松烟油墨 · 素宣墨竹（清晰油墨质感 + 右侧立竹与左下竹影完整留白不遮挡）
    ========================================================================== */
 body.mist-mountain-theme .app-container {
-  padding: 12px 96px 20px 68px;
+  padding: 12px 92px 18px 66px;
   gap: 14px;
 }
 
 @media (max-width: 1440px) {
   body.mist-mountain-theme .app-container {
-    padding: 12px 54px 18px 42px;
+    padding: 12px 58px 16px 44px;
   }
 }
 
@@ -3310,8 +3318,8 @@ body.mist-mountain-theme .header-actions {
 }
 
 body.mist-mountain-theme .btn-ink-minimal {
-  background: rgba(245, 243, 237, 0.62) !important;
-  border: 1px solid rgba(45, 52, 48, 0.18) !important;
+  background: var(--xuan-control) !important;
+  border: 1px solid var(--xuan-border) !important;
   border-radius: 5px !important;
   box-shadow: none !important;
   color: #2c3531 !important;
@@ -3369,17 +3377,15 @@ body.mist-mountain-theme .voice-picker-in-menu .voice-select-dropdown {
   text-align: left;
 }
 
-/* 2. 左右侧栏：高通透薄宣 + 古籍细墨装帧边，绝不闷死右侧立竹与左下墨竹 */
+/* 2. 左右侧栏与中央主舞台：宋版雕版线框 + 温润熟宣浮岛，三栏完全统一，框外竹影清晰、框内文字零干扰 */
 body.mist-mountain-theme .sidebar-left,
 body.mist-mountain-theme .sidebar-right {
-  background: rgba(246, 243, 235, 0.58) !important;
-  backdrop-filter: blur(1.5px);
-  -webkit-backdrop-filter: blur(1.5px);
-  border: 1px solid rgba(36, 46, 41, 0.26) !important;
+  background: var(--xuan-panel) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid var(--xuan-border) !important;
   border-radius: 6px !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 254, 250, 0.74),
-    0 4px 16px rgba(18, 24, 21, 0.055) !important;
+  box-shadow: 0 3px 12px rgba(22, 26, 24, 0.07) !important;
 }
 
 body.mist-mountain-theme .sidebar-section {
@@ -3425,14 +3431,14 @@ body.mist-mountain-theme .session-item.active {
 }
 
 body.mist-mountain-theme .upload-dropzone {
-  background: rgba(244, 242, 236, 0.52) !important;
-  border: 1px dashed rgba(132, 130, 120, 0.42) !important;
+  background: var(--xuan-inner) !important;
+  border: 1px dashed rgba(118, 110, 94, 0.44) !important;
   border-radius: 5px !important;
 }
 
 body.mist-mountain-theme .meeting-stream-feed {
-  background: rgba(244, 242, 236, 0.48) !important;
-  border: 1px solid rgba(152, 148, 138, 0.28) !important;
+  background: var(--xuan-inner) !important;
+  border: 1px solid var(--xuan-border-soft) !important;
   border-radius: 5px !important;
 }
 
@@ -3454,16 +3460,14 @@ body.mist-mountain-theme .btn-new-session:hover {
   background: #142923 !important;
 }
 
-/* 3. 中央核心阅读/推导素宣纸面：松烟油墨装帧框 + 温润熟宣纸面，辨识度与阅读锐度兼得 */
+/* 3. 中央核心阅读/推导素宣纸面：与左右侧栏保持同频宋版雕版宣纸质感，浑然一体 */
 body.mist-mountain-theme .center-stage {
-  background: rgba(247, 244, 237, 0.84) !important;
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
-  border: 1px solid rgba(36, 46, 41, 0.3) !important;
+  background: var(--xuan-panel) !important;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid var(--xuan-border) !important;
   border-radius: 6px !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 254, 250, 0.82),
-    0 6px 22px rgba(18, 24, 21, 0.065) !important;
+  box-shadow: 0 3px 12px rgba(22, 26, 24, 0.07) !important;
 }
 
 body.mist-mountain-theme .chat-feed,
@@ -3491,10 +3495,15 @@ body.mist-mountain-theme .prompt-chips {
 }
 
 body.mist-mountain-theme .chat-input-form {
-  background: rgba(247, 245, 240, 0.84) !important;
-  border: 1px solid rgba(142, 138, 128, 0.38) !important;
+  background: var(--xuan-control) !important;
+  border: 1px solid var(--xuan-border) !important;
   border-radius: 6px !important;
   box-shadow: none !important;
+}
+
+body.mist-mountain-theme .chat-input-form input,
+body.mist-mountain-theme .chat-input-form textarea {
+  background: transparent !important;
 }
 
 body.mist-mountain-theme .btn-send {
@@ -3510,12 +3519,9 @@ body.mist-mountain-theme .btn-send:hover {
 }
 
 body.mist-mountain-theme .welcome-scroll-card {
-  background: rgba(247, 244, 237, 0.76) !important;
-  border: 1px solid rgba(36, 46, 41, 0.26) !important;
-  box-shadow:
-    inset 0 0 0 3px rgba(247, 244, 237, 0.86),
-    inset 0 0 0 4px rgba(29, 56, 48, 0.16),
-    0 6px 20px rgba(18, 24, 21, 0.055) !important;
+  background: var(--xuan-inner) !important;
+  border: 1px solid var(--xuan-border) !important;
+  box-shadow: none !important;
 }
 
 body.mist-mountain-theme .welcome-scroll-card::before {
@@ -3612,8 +3618,8 @@ body.mist-mountain-theme .markdown-body-text td {
 
 body.mist-mountain-theme .mindmap-container,
 body.mist-mountain-theme .evidence-card {
-  background: rgba(245, 243, 237, 0.58) !important;
-  border-color: rgba(152, 148, 138, 0.34) !important;
+  background: var(--xuan-inner) !important;
+  border-color: var(--xuan-border-soft) !important;
   border-radius: 5px !important;
   box-shadow: none !important;
 }
@@ -3687,8 +3693,8 @@ body.mist-mountain-theme .stream-log-container,
 body.mist-mountain-theme .stream-item,
 body.mist-mountain-theme .scope-tab-btn:not(.active),
 body.mist-mountain-theme .mindmap-scope-tabs {
-  background: rgba(243, 241, 235, 0.68) !important;
-  border-color: rgba(152, 148, 138, 0.32) !important;
+  background: var(--xuan-inner) !important;
+  border-color: var(--xuan-border-soft) !important;
   box-shadow: none !important;
 }
 
@@ -3703,29 +3709,33 @@ body.mist-mountain-theme .action-btn-mini,
 body.mist-mountain-theme .btn-icon-text,
 body.mist-mountain-theme .voice-picker-box,
 body.mist-mountain-theme .voice-select-dropdown,
-body.mist-mountain-theme .header-dropdown-menu,
 body.mist-mountain-theme .mindmap-scope-bar,
 body.mist-mountain-theme .mindmap-scope-btn,
 body.mist-mountain-theme .mindmap-action-btn,
 body.mist-mountain-theme .msg-action-chip,
 body.mist-mountain-theme .btn-replay-audio,
 body.mist-mountain-theme .welcome-chip,
-body.mist-mountain-theme .welcome-scroll-card,
-body.mist-mountain-theme .meeting-stream-feed,
+body.mist-mountain-theme .scroll-features span,
 body.mist-mountain-theme select,
 body.mist-mountain-theme input[type="text"],
 body.mist-mountain-theme input[type="number"],
 body.mist-mountain-theme textarea {
-  background-color: rgba(244, 242, 236, 0.82) !important;
-  border-color: rgba(152, 148, 138, 0.36) !important;
+  background-color: var(--xuan-control) !important;
+  border-color: var(--xuan-border) !important;
   box-shadow: none !important;
+}
+
+body.mist-mountain-theme .voice-capture-mode-row .voice-picker-box > span,
+body.mist-mountain-theme .voice-capture-mode-row span.voice-select-dropdown {
+  background-color: transparent !important;
+  border-color: transparent !important;
 }
 
 body.mist-mountain-theme .btn-action-sm:hover,
 body.mist-mountain-theme .action-btn-mini:hover,
 body.mist-mountain-theme .mindmap-scope-btn:hover,
 body.mist-mountain-theme .msg-action-chip:hover {
-  background-color: rgba(234, 232, 225, 0.92) !important;
+  background-color: var(--xuan-control-hover) !important;
   border-color: rgba(38, 74, 62, 0.42) !important;
 }
 
@@ -3737,9 +3747,9 @@ body.mist-mountain-theme .mindmap-scope-btn.active {
 
 body.mist-mountain-theme .header-dropdown-menu {
   min-width: 220px;
-  background-color: rgba(246, 244, 238, 0.96) !important;
+  background-color: rgba(235, 227, 211, 0.96) !important;
   backdrop-filter: blur(10px);
-  border: 1px solid rgba(152, 148, 138, 0.36) !important;
+  border: 1px solid var(--xuan-border) !important;
   border-radius: 6px !important;
 }
 
@@ -3786,8 +3796,8 @@ body.mist-mountain-theme .preview-img-wrapper,
 body.mist-mountain-theme .node-box,
 body.mist-mountain-theme .cluster-node,
 body.mist-mountain-theme .orbit-card {
-  background: rgba(242, 240, 234, 0.82) !important;
-  border-color: rgba(152, 148, 138, 0.36) !important;
+  background: var(--xuan-control) !important;
+  border-color: var(--xuan-border) !important;
   box-shadow: none !important;
 }
 
@@ -3798,7 +3808,7 @@ body.mist-mountain-theme .mermaid-flowchart svg {
 body.mist-mountain-theme .mermaid-flowchart .edgeLabel span,
 body.mist-mountain-theme .mermaid-flowchart .edgeLabel p,
 body.mist-mountain-theme .mermaid-flowchart .edgeLabel div {
-  background: #f2f0ea !important;
+  background: var(--xuan-paper-solid) !important;
 }
 
 body.mist-mountain-theme .btn-fig-export,
@@ -3808,8 +3818,8 @@ body.mist-mountain-theme .stage-action-btn:not(.primary),
 body.mist-mountain-theme .mindmap-turn-select,
 body.mist-mountain-theme #image-preview-modal .modal-zoom-btn,
 body.mist-mountain-theme #image-preview-modal .modal-close {
-  background: rgba(244, 242, 236, 0.88) !important;
-  border-color: rgba(152, 148, 138, 0.38) !important;
+  background: var(--xuan-control) !important;
+  border-color: var(--xuan-border) !important;
   box-shadow: none !important;
 }
 
@@ -3927,20 +3937,4 @@ body.mist-mountain-theme ::-webkit-scrollbar-corner {
   background: transparent !important;
 }
 
-/* 前景水墨竹影出框层：严格收紧在左右画卷外留白区（右侧 0~5.2%、左侧 0~3.8%），框外竹竿挺拔清晰，框内文字 100% 零遮挡 */
-body.mist-mountain-theme::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: 42;
-  pointer-events: none;
-  background: url("../img/bamboo_xuan_bg.jpg?v=20261206_inkwash_v24") center center / cover no-repeat;
-  mix-blend-mode: multiply;
-  opacity: 0.92;
-  -webkit-mask-image:
-    linear-gradient(to left, #000 0%, #000 4.6%, transparent 5.6%),
-    linear-gradient(to right, #000 0%, #000 3.2%, transparent 4.1%);
-  mask-image:
-    linear-gradient(to left, #000 0%, #000 4.6%, transparent 5.6%),
-    linear-gradient(to right, #000 0%, #000 3.2%, transparent 4.1%);
-}
+/* 已移除前景竹影压层 (::after)，改由底层淡墨水印 + 高不透明度熟宣面板呈现，确保全屏文字 100% 零遮挡 */

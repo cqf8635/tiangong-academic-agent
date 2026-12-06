@@ -1056,34 +1056,28 @@ mark.reader-search-hl {
   word-break: break-word;
 }
 
-/* 宋画松烟油墨 · 经卷精读温润宣纸 + 古籍细墨装帧边统一覆写 */
+/* 全站统一暖宣半透明纸面 · 经卷精读与研讨画卷、天工雷达完全同频 */
+body.mist-mountain-theme .reader-sidebar,
 body.mist-mountain-theme .reader-sidebar-panel,
+body.mist-mountain-theme .reader-stage-panel,
 body.mist-mountain-theme .reader-ai-panel {
-  background: rgba(246, 243, 235, 0.72) !important;
-  backdrop-filter: blur(2.5px);
-  border-color: rgba(36, 46, 41, 0.28) !important;
+  background: var(--xuan-panel) !important;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  border-color: var(--xuan-border) !important;
   border-radius: 6px !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 254, 250, 0.76),
-    0 4px 16px rgba(18, 24, 21, 0.06) !important;
-}
-
-body.mist-mountain-theme .reader-stage-panel {
-  background: rgba(247, 244, 237, 0.84) !important;
-  border-color: rgba(36, 46, 41, 0.3) !important;
-  border-radius: 6px !important;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 254, 250, 0.8),
-    0 6px 20px rgba(18, 24, 21, 0.065) !important;
+  box-shadow: 0 3px 12px rgba(22, 26, 24, 0.07) !important;
 }
 
 body.mist-mountain-theme .reader-panel-header,
 body.mist-mountain-theme .reader-toolbar,
+body.mist-mountain-theme .reader-state-strip,
+body.mist-mountain-theme .reader-doc-list,
 body.mist-mountain-theme .reader-ai-feed,
 body.mist-mountain-theme .reader-quick-chips,
 body.mist-mountain-theme .reader-ai-input-area {
   background: transparent !important;
-  border-color: rgba(152, 148, 138, 0.26) !important;
+  border-color: var(--xuan-border-soft) !important;
 }
 
 body.mist-mountain-theme .reader-panel-header {
@@ -1103,7 +1097,7 @@ body.mist-mountain-theme .reader-doc-name {
 }
 
 body.mist-mountain-theme .reader-viewport {
-  background: rgba(239, 237, 230, 0.5) !important;
+  background: transparent !important;
 }
 
 body.mist-mountain-theme .reader-doc-item {
@@ -1117,15 +1111,15 @@ body.mist-mountain-theme .reader-doc-item:hover {
 }
 
 body.mist-mountain-theme .reader-doc-item.active {
-  background: rgba(226, 229, 222, 0.76) !important;
-  border-color: rgba(38, 74, 62, 0.3) !important;
+  background: rgba(38, 74, 62, 0.12) !important;
+  border-color: rgba(38, 74, 62, 0.30) !important;
   color: #18231f !important;
 }
 
 body.mist-mountain-theme .reader-ai-textarea,
 body.mist-mountain-theme .reader-msg.assistant {
-  background: rgba(246, 244, 238, 0.84) !important;
-  border-color: rgba(152, 148, 138, 0.34) !important;
+  background: var(--xuan-control) !important;
+  border-color: var(--xuan-border) !important;
   border-radius: 6px !important;
 }
 
@@ -1135,16 +1129,19 @@ body.mist-mountain-theme .reader-md th,
 body.mist-mountain-theme .reader-md code.inline-code,
 body.mist-mountain-theme .reader-ai-context,
 body.mist-mountain-theme .reader-quote-preview {
-  background: rgba(240, 238, 231, 0.78) !important;
-  border-color: rgba(152, 148, 138, 0.34) !important;
+  background: var(--xuan-inner) !important;
+  border-color: var(--xuan-border) !important;
 }
 
 body.mist-mountain-theme .reader-msg.user {
-  background: rgba(226, 233, 227, 0.84) !important;
-  border-color: rgba(38, 74, 62, 0.25) !important;
+  background: rgba(38, 74, 62, 0.14) !important;
+  border-color: rgba(38, 74, 62, 0.28) !important;
 }
 
 body.mist-mountain-theme .reader-chip-btn,
+body.mist-mountain-theme .reader-tool-btn,
+body.mist-mountain-theme .reader-page-input,
+body.mist-mountain-theme #reader-model-mode,
 body.mist-mountain-theme .reader-sel-popover,
 body.mist-mountain-theme .reader-sel-btn:not(.primary),
 body.mist-mountain-theme .reader-search-bar,
@@ -1155,15 +1152,16 @@ body.mist-mountain-theme .reader-state-note-item,
 body.mist-mountain-theme .reader-sources-details,
 body.mist-mountain-theme .reader-source-card,
 body.mist-mountain-theme .reader-section-card {
-  background: rgba(245, 243, 237, 0.88) !important;
-  border-color: rgba(152, 148, 138, 0.36) !important;
+  background: var(--xuan-control) !important;
+  border-color: var(--xuan-border) !important;
   box-shadow: none !important;
 }
 
 body.mist-mountain-theme .reader-chip-btn:hover,
+body.mist-mountain-theme .reader-tool-btn:hover,
 body.mist-mountain-theme .reader-search-hit:hover,
 body.mist-mountain-theme .reader-toc-item:hover {
-  background: rgba(234, 232, 225, 0.88) !important;
+  background: var(--xuan-control-hover) !important;
 }
 
 body.mist-mountain-theme #btn-reader-ai-send,
@@ -1175,14 +1173,19 @@ body.mist-mountain-theme #btn-reader-search-run {
 }
 
 body.mist-mountain-theme .reader-pdf-stage {
-  background: #f4f2ec !important;
+  background: var(--xuan-paper-solid) !important;
   box-shadow: 0 3px 16px rgba(30, 34, 31, 0.06) !important;
-  border: 1px solid rgba(152, 148, 138, 0.34);
+  border: 1px solid var(--xuan-border);
 }
 
 /* 正片叠底：将 PDF 原页纯白底无缝融入温润护眼素宣，同时保持黑字与彩图 100% 锐利 */
 body.mist-mountain-theme .reader-pdf-img {
   mix-blend-mode: multiply;
+}
+
+body.mist-mountain-theme .reader-text-drawer-head {
+  background: var(--xuan-inner) !important;
+  border-bottom-color: var(--xuan-border-soft) !important;
 }
 
 .reader-text-drawer-head {

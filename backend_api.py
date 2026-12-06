@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -929,27 +930,91 @@ async def chat_stream_endpoint(req: ChatRequest):
 # ==========================================
 # 2. 文档上传与知识库构建 (PDF / Word / PPT)
 # ==========================================
+def _compute_file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(1024 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _find_duplicate_upload(temp_path: Path, uploaded_size: int, uploaded_sha256: str) -> Optional[Path]:
+    """按文件字节大小预筛 + SHA-256 精确比对，秒级发现已入库的完全一致经卷（即使改过文件名）。"""
+    ignored_suffixes = {".json", ".tmp", ".bak", ".part", ".crdownload"}
+    for f in UPLOAD_DIR.iterdir():
+        if f == temp_path or not f.is_file() or f.name.startswith(".") or f.suffix.lower() in ignored_suffixes:
+            continue
+        try:
+            if f.stat().st_size != uploaded_size:
+                continue
+            if _compute_file_sha256(f) == uploaded_sha256:
+                return f
+        except OSError:
+            continue
+    return None
+
+
 @app.post("/api/documents/upload")
 async def upload_document(file: UploadFile = File(...)):
-    ext = Path(file.filename).suffix.lower()
-    
-    dest_path = UPLOAD_DIR / file.filename
-    with open(dest_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
+    safe_name = Path(file.filename or "untitled").name
+    ext = Path(safe_name).suffix.lower()
 
-    # 自动解析切块入库 (依托全格式解析与最大宽容度兜底，放线程池避免阻塞其他标签页)
+    # 1. 先流式写入隐藏临时文件并同步计算 SHA-256，不覆盖任何现有文件
+    temp_path = UPLOAD_DIR / f".tmp_upload_{uuid.uuid4().hex}{ext}"
+    hasher = hashlib.sha256()
+    uploaded_size = 0
+    try:
+        with open(temp_path, "wb") as out_f:
+            while True:
+                buf = await file.read(1024 * 1024)
+                if not buf:
+                    break
+                out_f.write(buf)
+                hasher.update(buf)
+                uploaded_size += len(buf)
+    except Exception as e:
+        temp_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"文件写入失败: {e}")
+
+    uploaded_sha256 = hasher.hexdigest()
+
+    # 2. 秒级查重：若书阁中已存在内容 100% 一致的文件，直接跳过解析与 BGE-M3 向量化
+    existing_doc = await asyncio.to_thread(_find_duplicate_upload, temp_path, uploaded_size, uploaded_sha256)
+    if existing_doc is not None:
+        temp_path.unlink(missing_ok=True)
+        return {
+            "filename": existing_doc.name,
+            "existing_filename": existing_doc.name,
+            "doc_type": existing_doc.suffix.lstrip(".").lower() or "txt",
+            "chunks_count": 0,
+            "status": "duplicate",
+            "duplicate": True,
+            "message": f"该经卷与已有《{existing_doc.name}》内容完全一致，已跳过重复入库。",
+        }
+
+    # 3. 确认为新文件：原子落盘并解析切片入库
+    dest_path = UPLOAD_DIR / safe_name
+    try:
+        temp_path.replace(dest_path)
+    except Exception:
+        shutil.move(str(temp_path), str(dest_path))
+
     try:
         chunks_count = await asyncio.to_thread(rag_engine.ingest_file, dest_path)
     except Exception as e:
         if dest_path.exists():
-            dest_path.unlink()
+            dest_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=f"文件解析入库失败 ({ext}): {e}")
 
     return {
-        "filename": file.filename,
+        "filename": safe_name,
         "doc_type": ext.lstrip(".") or "txt",
         "chunks_count": chunks_count,
         "status": "ingested",
+        "duplicate": False,
     }
 
 
