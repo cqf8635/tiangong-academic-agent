@@ -44,8 +44,9 @@
   --shadow-floating: 0 16px 38px rgba(30, 34, 31, 0.12);
 
   /* 字体系统 */
-  --font-serif: "Noto Serif SC", "Songti SC", "Source Han Serif SC", "STSong", Georgia, serif;
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-serif: "Noto Serif CJK SC", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "AR PL UMing CN", Georgia, serif;
+  --font-kai: "AR PL UKai CN", "Kaiti SC", "STKaiti", "KaiTi", var(--font-serif);
+  --font-sans: "Noto Sans CJK SC", "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-mono: "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
 
   --radius-xs: 6px;
@@ -68,9 +69,9 @@
 body.mist-mountain-theme {
   font-family: var(--font-sans);
   background:
-    url("../img/bamboo_xuan_bg.jpg?v=20261203_inkwash_v14") center center / cover no-repeat fixed,
-    #f4f2ea;
-  color: #1f2321;
+    url("../img/bamboo_xuan_bg.jpg?v=20261206_inkwash_v24") center center / cover no-repeat fixed,
+    #f2efe6;
+  color: #141917;
   min-height: 100vh;
   overflow: hidden;
   position: relative;
@@ -129,15 +130,15 @@ body.mist-mountain-theme {
 }
 
 .seal-mark {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 5px;
   background: linear-gradient(150deg, #a1342c, #82241d);
   color: #faf7f0;
   display: grid;
   place-items: center;
-  font-family: var(--font-serif);
-  font-size: 1.24rem;
+  font-family: var(--font-kai);
+  font-size: 1.5rem;
   font-weight: 900;
   box-shadow:
     inset 0 0 0 2px #8e2a23,
@@ -3236,11 +3237,17 @@ body.mist-mountain-theme {
 }
 
 /* ==========================================================================
-   宋画纯水墨 · 素宣墨竹烟岚（清雅象牙宣纸 + 焦淡墨线 + 朱砂印章）
+   宋画松烟油墨 · 素宣墨竹（清晰油墨质感 + 右侧立竹与左下竹影完整留白不遮挡）
    ========================================================================== */
 body.mist-mountain-theme .app-container {
-  padding: 12px 28px 18px 28px;
-  gap: 12px;
+  padding: 12px 96px 20px 68px;
+  gap: 14px;
+}
+
+@media (max-width: 1440px) {
+  body.mist-mountain-theme .app-container {
+    padding: 12px 54px 18px 42px;
+  }
 }
 
 /* 1. 顶栏去噪留白：极简素雅，将右上角整片墨竹烟岚完整释放 */
@@ -3277,16 +3284,18 @@ body.mist-mountain-theme .header-title {
 
 body.mist-mountain-theme .brand-title {
   font-family: var(--font-serif);
-  font-size: 1.24rem;
-  letter-spacing: 0.08em;
-  color: #1c1f1e !important;
+  font-size: 1.62rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #141917 !important;
+  line-height: 1.15;
 }
 
 body.mist-mountain-theme .poetic-verse {
   display: block !important;
-  font-family: var(--font-serif);
-  font-size: 0.72rem;
-  color: #6e726e;
+  font-family: var(--font-kai);
+  font-size: 0.86rem;
+  color: #4f5752;
   font-style: normal;
   border-left: none;
   padding-left: 0;
@@ -3295,6 +3304,8 @@ body.mist-mountain-theme .poetic-verse {
 }
 
 body.mist-mountain-theme .header-actions {
+  position: relative;
+  z-index: 50;
   gap: 8px;
 }
 
@@ -3358,15 +3369,17 @@ body.mist-mountain-theme .voice-picker-in-menu .voice-select-dropdown {
   text-align: left;
 }
 
-/* 2. 左右侧栏：通透薄宣，左下与右侧自然透出淡墨竹影 */
+/* 2. 左右侧栏：高通透薄宣 + 古籍细墨装帧边，绝不闷死右侧立竹与左下墨竹 */
 body.mist-mountain-theme .sidebar-left,
 body.mist-mountain-theme .sidebar-right {
-  background: rgba(244, 242, 236, 0.56) !important;
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
-  border: 1px solid rgba(152, 148, 138, 0.34) !important;
+  background: rgba(246, 243, 235, 0.58) !important;
+  backdrop-filter: blur(1.5px);
+  -webkit-backdrop-filter: blur(1.5px);
+  border: 1px solid rgba(36, 46, 41, 0.26) !important;
   border-radius: 6px !important;
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 254, 250, 0.74),
+    0 4px 16px rgba(18, 24, 21, 0.055) !important;
 }
 
 body.mist-mountain-theme .sidebar-section {
@@ -3384,17 +3397,19 @@ body.mist-mountain-theme .sidebar-section:last-child {
 body.mist-mountain-theme .sidebar-section h3,
 body.mist-mountain-theme .section-header h3 {
   font-family: var(--font-serif);
-  color: #222624 !important;
+  font-size: 0.96rem !important;
+  color: #161c1a !important;
   letter-spacing: 0.04em;
 }
 
-/* 左侧会话与书目：无边框纯文字素雅列表（仅选中态淡墨灰底） */
+/* 左侧会话与书目：无边框纯文字素雅列表（适度放大字号，提升舒适度） */
 body.mist-mountain-theme .session-item,
 body.mist-mountain-theme .doc-item {
   background: transparent !important;
   border: 1px solid transparent !important;
   border-radius: 5px !important;
   box-shadow: none !important;
+  font-size: 0.86rem !important;
 }
 
 body.mist-mountain-theme .session-item:hover,
@@ -3423,9 +3438,9 @@ body.mist-mountain-theme .meeting-stream-feed {
 
 body.mist-mountain-theme .btn-new-chat,
 body.mist-mountain-theme .btn-new-session {
-  background: #264a3e !important;
+  background: #1d3830 !important;
   color: #f7f5ef !important;
-  border: 1px solid #264a3e !important;
+  border: 1px solid #1d3830 !important;
   border-radius: 5px !important;
   box-shadow: none !important;
   font-family: var(--font-serif);
@@ -3436,17 +3451,19 @@ body.mist-mountain-theme .btn-new-session {
 
 body.mist-mountain-theme .btn-new-chat:hover,
 body.mist-mountain-theme .btn-new-session:hover {
-  background: #1d3b31 !important;
+  background: #142923 !important;
 }
 
-/* 3. 中央核心阅读/推导素宣纸面：更高通透度的护眼温润宣纸，隐约透出画卷底韵 */
+/* 3. 中央核心阅读/推导素宣纸面：松烟油墨装帧框 + 温润熟宣纸面，辨识度与阅读锐度兼得 */
 body.mist-mountain-theme .center-stage {
-  background: rgba(245, 243, 237, 0.72) !important;
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
-  border: 1px solid rgba(152, 148, 138, 0.34) !important;
+  background: rgba(247, 244, 237, 0.84) !important;
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  border: 1px solid rgba(36, 46, 41, 0.3) !important;
   border-radius: 6px !important;
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 254, 250, 0.82),
+    0 6px 22px rgba(18, 24, 21, 0.065) !important;
 }
 
 body.mist-mountain-theme .chat-feed,
@@ -3481,7 +3498,7 @@ body.mist-mountain-theme .chat-input-form {
 }
 
 body.mist-mountain-theme .btn-send {
-  background: #264a3e !important;
+  background: #1d3830 !important;
   color: #f7f5ef !important;
   border-radius: 5px !important;
   box-shadow: none !important;
@@ -3489,18 +3506,34 @@ body.mist-mountain-theme .btn-send {
 }
 
 body.mist-mountain-theme .btn-send:hover {
-  background: #1d3b31 !important;
+  background: #142923 !important;
 }
 
 body.mist-mountain-theme .welcome-scroll-card {
-  background: rgba(245, 243, 237, 0.64) !important;
-  border: 1px solid rgba(152, 148, 138, 0.34) !important;
-  box-shadow: none !important;
+  background: rgba(247, 244, 237, 0.76) !important;
+  border: 1px solid rgba(36, 46, 41, 0.26) !important;
+  box-shadow:
+    inset 0 0 0 3px rgba(247, 244, 237, 0.86),
+    inset 0 0 0 4px rgba(29, 56, 48, 0.16),
+    0 6px 20px rgba(18, 24, 21, 0.055) !important;
 }
 
 body.mist-mountain-theme .welcome-scroll-card::before {
-  background: linear-gradient(90deg, transparent, #264a3e, #96322b, #264a3e, transparent) !important;
-  height: 2px;
+  background: linear-gradient(90deg, transparent, #1d3830 28%, #9b2c25 50%, #1d3830 72%, transparent) !important;
+  height: 2.5px;
+}
+
+body.mist-mountain-theme .scroll-title {
+  font-family: var(--font-serif);
+  font-size: 1.34rem;
+  letter-spacing: 0.06em;
+}
+
+body.mist-mountain-theme .scroll-subtitle {
+  font-family: var(--font-kai);
+  font-size: 0.94rem;
+  font-style: normal;
+  color: #3a5248;
 }
 
 body.mist-mountain-theme .message-bubble.agent .msg-card {
@@ -3520,29 +3553,55 @@ body.mist-mountain-theme .message-bubble.user .msg-card {
   box-shadow: none !important;
 }
 
-/* 4. 经典物理期刊三线表与温润宋体学术标题 */
+/* 4. 经典物理期刊三线表与松烟焦墨宋体学术标题（整体适度放大字号，读长文更舒展） */
+body.mist-mountain-theme .markdown-body-text {
+  color: #141917 !important;
+  font-size: 1.01rem !important;
+  line-height: 1.8 !important;
+}
+
 body.mist-mountain-theme .markdown-body-text h1,
 body.mist-mountain-theme .markdown-body-text h2,
 body.mist-mountain-theme .markdown-body-text h3,
 body.mist-mountain-theme .active-session-title,
-body.mist-mountain-theme .right-tab-btn {
+body.mist-mountain-theme .right-tab-btn,
+body.mist-mountain-theme .right-tabs .tab-btn {
   font-family: var(--font-serif);
-  color: #1c201e !important;
+  color: #121715 !important;
+}
+
+body.mist-mountain-theme .right-tabs .tab-btn {
+  font-size: 0.88rem !important;
+}
+
+body.mist-mountain-theme .active-session-title {
+  font-size: 1.06rem !important;
+}
+
+body.mist-mountain-theme .markdown-body-text h2 {
+  border-left: 3px solid #1d3830;
+  padding-left: 9px;
+  font-size: 1.2rem !important;
+}
+
+body.mist-mountain-theme .markdown-body-text h3 {
+  font-size: 1.08rem !important;
 }
 
 body.mist-mountain-theme .markdown-body-text table {
   border-collapse: collapse !important;
-  border-top: 1.5px solid #242826 !important;
-  border-bottom: 1.5px solid #242826 !important;
+  border-top: 2px solid #181e1c !important;
+  border-bottom: 2px solid #181e1c !important;
   background: transparent !important;
+  font-size: 0.94rem !important;
 }
 
 body.mist-mountain-theme .markdown-body-text th {
   background: transparent !important;
   border: none !important;
-  border-bottom: 1px solid #595e5b !important;
+  border-bottom: 1.2px solid #3c4440 !important;
   font-family: var(--font-serif);
-  color: #1a1e1c !important;
+  color: #121715 !important;
 }
 
 body.mist-mountain-theme .markdown-body-text td {
@@ -3684,6 +3743,36 @@ body.mist-mountain-theme .header-dropdown-menu {
   border-radius: 6px !important;
 }
 
+.font-size-control-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  padding: 4px 10px 6px 10px;
+}
+
+.font-size-pill {
+  padding: 4px 0;
+  font-size: 0.74rem;
+  font-weight: 600;
+  border-radius: 5px;
+  border: 1px solid rgba(152, 148, 138, 0.42);
+  background: rgba(244, 242, 236, 0.86);
+  color: #2c3531;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.font-size-pill:hover {
+  border-color: #1d3830;
+  color: #1d3830;
+}
+
+.font-size-pill.active {
+  background: #1d3830 !important;
+  color: #f7f5ef !important;
+  border-color: #1d3830 !important;
+}
+
 /* 全站剩余组件一次性清白：Mermaid 架构图、独立公式块、学术图表、导图卡片、系统设置与全屏预览弹窗 */
 body.mist-mountain-theme .math-display-wrap,
 body.mist-mountain-theme .mermaid-diagram-card,
@@ -3715,13 +3804,25 @@ body.mist-mountain-theme .mermaid-flowchart .edgeLabel div {
 body.mist-mountain-theme .btn-fig-export,
 body.mist-mountain-theme .btn-fig-zoom,
 body.mist-mountain-theme .btn-chart-action,
-body.mist-mountain-theme .stage-action-btn,
+body.mist-mountain-theme .stage-action-btn:not(.primary),
 body.mist-mountain-theme .mindmap-turn-select,
 body.mist-mountain-theme #image-preview-modal .modal-zoom-btn,
 body.mist-mountain-theme #image-preview-modal .modal-close {
   background: rgba(244, 242, 236, 0.88) !important;
   border-color: rgba(152, 148, 138, 0.38) !important;
   box-shadow: none !important;
+}
+
+body.mist-mountain-theme .stage-action-btn.primary {
+  background: #1d3830 !important;
+  color: #f7f5ef !important;
+  border-color: #1d3830 !important;
+  box-shadow: none !important;
+}
+
+body.mist-mountain-theme .stage-action-btn.primary:hover {
+  background: #142923 !important;
+  border-color: #142923 !important;
 }
 
 body.mist-mountain-theme .settings-modal-card,
@@ -3824,4 +3925,22 @@ body.mist-mountain-theme ::-webkit-scrollbar-thumb:hover {
 
 body.mist-mountain-theme ::-webkit-scrollbar-corner {
   background: transparent !important;
+}
+
+/* 前景水墨竹影出框层：严格收紧在左右画卷外留白区（右侧 0~5.2%、左侧 0~3.8%），框外竹竿挺拔清晰，框内文字 100% 零遮挡 */
+body.mist-mountain-theme::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  pointer-events: none;
+  background: url("../img/bamboo_xuan_bg.jpg?v=20261206_inkwash_v24") center center / cover no-repeat;
+  mix-blend-mode: multiply;
+  opacity: 0.92;
+  -webkit-mask-image:
+    linear-gradient(to left, #000 0%, #000 4.6%, transparent 5.6%),
+    linear-gradient(to right, #000 0%, #000 3.2%, transparent 4.1%);
+  mask-image:
+    linear-gradient(to left, #000 0%, #000 4.6%, transparent 5.6%),
+    linear-gradient(to right, #000 0%, #000 3.2%, transparent 4.1%);
 }

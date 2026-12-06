@@ -319,6 +319,30 @@
 
   const btnToolsMenu = document.getElementById('btn-header-tools-menu');
   const toolsMenu = document.getElementById('header-tools-menu');
+
+  // 全局字号统一控件（小 / 标准 / 大 / 特大，实时缩放全站 rem 字体并持久化）
+  const FONT_SCALE_KEY = 'zhuzhi_font_scale_px';
+  const fontSizeCtrl = document.getElementById('global-font-size-control');
+  if (fontSizeCtrl) {
+    const pills = Array.from(fontSizeCtrl.querySelectorAll('.font-size-pill'));
+    const applyFontScale = (pxStr) => {
+      const num = parseFloat(pxStr);
+      const safePx = Number.isFinite(num) && num >= 13 && num <= 22 ? String(num) : '16';
+      document.documentElement.style.fontSize = `${safePx}px`;
+      try {
+        localStorage.setItem(FONT_SCALE_KEY, safePx);
+      } catch (_) {}
+      pills.forEach((b) => b.classList.toggle('active', String(parseFloat(b.getAttribute('data-px'))) === safePx));
+    };
+    const savedPx = localStorage.getItem(FONT_SCALE_KEY) || '16';
+    applyFontScale(savedPx);
+    pills.forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation(); // 保持菜单展开，方便连续点选实时预览字号
+        applyFontScale(btn.getAttribute('data-px') || '16');
+      });
+    });
+  }
   if (btnToolsMenu && toolsMenu) {
     btnToolsMenu.addEventListener('click', (e) => {
       e.stopPropagation();
