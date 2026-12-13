@@ -287,7 +287,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function initFreshBlankChat() {
     currentSessionId = null;
-    localStorage.removeItem('antigravity_active_session');
+    try {
+      sessionStorage.removeItem('antigravity_active_session');
+      localStorage.removeItem('antigravity_active_session');
+    } catch (_) {}
 
     // 清除侧边栏所有高亮
     document.querySelectorAll('.session-item').forEach(item => {
@@ -332,9 +335,13 @@ document.addEventListener('DOMContentLoaded', () => {
       renderSessionList(sessions);
       if (!restore || userInput?.value) return;
 
-      const savedId = localStorage.getItem('antigravity_active_session');
-      if (savedId && sessions.some(s => s.session_id === savedId)) {
-        await switchSession(savedId);
+      // 使用 sessionStorage：新开标签页/刚启动时自动进入空白新对话；在某对话内刷新时保留在原对话
+      let tabSessionId = null;
+      try {
+        tabSessionId = sessionStorage.getItem('antigravity_active_session');
+      } catch (_) {}
+      if (tabSessionId && sessions.some(s => s.session_id === tabSessionId)) {
+        await switchSession(tabSessionId);
       } else {
         await initFreshBlankChat();
       }
@@ -1152,7 +1159,9 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     isRestoringChatScroll = true;
     currentSessionId = sessionId;
-    localStorage.setItem('antigravity_active_session', sessionId);
+    try {
+      sessionStorage.setItem('antigravity_active_session', sessionId);
+    } catch (_) {}
 
     // 切换会话时，清空底部输入框残留并停止上一会话正在播放的任何语音
     if (userInput) {

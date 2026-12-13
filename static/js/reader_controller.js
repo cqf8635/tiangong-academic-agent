@@ -527,8 +527,12 @@
         btn.addEventListener('click', () => openDocument(btn.getAttribute('data-filename')));
       });
 
+      const savedLastDoc =
+        prefs.lastDoc && (prefs.lastDoc.startsWith('lib:') || state.docs.some((d) => d.filename === prefs.lastDoc))
+          ? prefs.lastDoc
+          : null;
       const target =
-        autoSelectFilename || (!state.filename && state.docs[0] ? state.docs[0].filename : null);
+        autoSelectFilename || (!state.filename ? (savedLastDoc || (state.docs[0] ? state.docs[0].filename : null)) : null);
       if (target) {
         await openDocument(target);
       }

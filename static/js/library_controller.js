@@ -59,6 +59,45 @@
     searchTimer: null,
   };
 
+  const LIB_STATE_KEY = 'zhuzhi_library_state';
+  function saveLibrarySessionState() {
+    try {
+      sessionStorage.setItem(LIB_STATE_KEY, JSON.stringify({
+        selectedDir: state.selectedDir,
+        selectedLabel: state.selectedLabel,
+        expandedDirs: Array.from(state.expandedDirs),
+        q: state.q,
+        ext: state.ext,
+        sort: state.sort,
+        viewMode: state.viewMode,
+        page: state.page,
+      }));
+    } catch (_) {}
+  }
+
+  // 同标签页刷新时恢复所在书架、展开路径、筛选与页码；新开标签页自动保持默认状态
+  try {
+    const rawLib = sessionStorage.getItem(LIB_STATE_KEY);
+    if (rawLib) {
+      const saved = JSON.parse(rawLib);
+      if (saved && typeof saved === 'object') {
+        if (typeof saved.selectedDir === 'string') state.selectedDir = saved.selectedDir;
+        if (typeof saved.selectedLabel === 'string') state.selectedLabel = saved.selectedLabel;
+        if (Array.isArray(saved.expandedDirs)) state.expandedDirs = new Set(saved.expandedDirs);
+        if (typeof saved.q === 'string') state.q = saved.q;
+        if (typeof saved.ext === 'string') state.ext = saved.ext;
+        if (typeof saved.sort === 'string') state.sort = saved.sort;
+        if (saved.viewMode === 'list' || saved.viewMode === 'grid') state.viewMode = saved.viewMode;
+        if (Number.isInteger(saved.page) && saved.page >= 1) state.page = saved.page;
+        if (searchInput) searchInput.value = state.q;
+        if (extFilter) extFilter.value = state.ext;
+        if (sortSelect) sortSelect.value = state.sort;
+        if (btnViewGrid) btnViewGrid.classList.toggle('active', state.viewMode === 'grid');
+        if (btnViewList) btnViewList.classList.toggle('active', state.viewMode === 'list');
+      }
+    }
+  } catch (_) {}
+
   const escapeHtml = window.YunshanShared.escapeHtml;
   const renderMathText = (value) => window.YunshanShared.math.renderText(value || '');
 
@@ -196,6 +235,7 @@
           state.expandedDirs.add(key);
         }
         renderTree();
+        saveLibrarySessionState();
       });
     });
 
@@ -208,6 +248,7 @@
         state.selectedDir = selectedDir;
         state.selectedLabel = btn.getAttribute('data-label') || '全部藏书';
         state.page = 1;
+        saveLibrarySessionState();
         renderTree();
         loadBooks();
       });
@@ -216,6 +257,7 @@
 
   async function loadBooks() {
     if (!bookListEl) return;
+    saveLibrarySessionState();
     if (breadcrumbEl) breadcrumbEl.textContent = state.selectedLabel;
     bookListEl.innerHTML = '<div class="library-empty-state"><div class="empty-icon">⏳</div><div>正在翻阅藏书目录...</div></div>';
 
@@ -575,6 +617,7 @@
     state.viewMode = mode === 'list' ? 'list' : 'grid';
     if (btnViewGrid) btnViewGrid.classList.toggle('active', state.viewMode === 'grid');
     if (btnViewList) btnViewList.classList.toggle('active', state.viewMode === 'list');
+    saveLibrarySessionState();
     renderBooks(state.lastBooks);
   }
 
@@ -598,4 +641,39 @@
       }
     });
   }
+
+  // 同标签页刷新保持在当前模块；新开标签页/刚启动时 sessionStorage 为空，默认落到「研讨画卷」
+  const TAB_STORAGE_KEY = 'zhuzhi_active_tab';
+  const rememberTab = (name) => {
+    try { sessionStorage.setItem(TAB_STORAGE_KEY, name); } catch (_) {}
+  };
+  if (tabDialogue) tabDialogue.addEventListener('click', () => rememberTab('dialogue'));
+  if (tabRadar) tabRadar.addEventListener('click', () => rememberTab('radar'));
+  if (tabReader) tabReader.addEventListener('click', () => rememberTab('reader'));
+  tabLibrary.addEventListener('click', () => rememberTab('library'));
+
+  if (typeof window.openReaderWorkspace === 'function') {
+    const origOpenReader = window.openReaderWorkspace;
+    window.openReaderWorkspace = function (targetFilename = null) {
+      rememberTab('reader');
+      return origOpenReader(targetFilename);
+    };
+  }
+  const origOpenLibrary = window.openLibraryWorkspace;
+  window.openLibraryWorkspace = function () {
+    rememberTab('library');
+    return origOpenLibrary();
+  };
+
+  // 页面刷新时恢复当前标签页所在模块
+  try {
+    const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY);
+    if (savedTab === 'radar' && tabRadar) {
+      tabRadar.click();
+    } else if (savedTab === 'reader' && tabReader) {
+      tabReader.click();
+    } else if (savedTab === 'library') {
+      tabLibrary.click();
+    }
+  } catch (_) {}
 })();
