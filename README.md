@@ -18,7 +18,7 @@
 
 ## 🎬 Demo Video / 系统实机演示
 
-Click the preview below to view or download the full 2m31s walkthrough (`1280×632` H.264 MP4, compressed from the original 106MB screen recording for fast loading):
+Click the preview below to view or download the full 1m33s walkthrough (`1280×720` H.264 MP4, 8.5 MB, showcasing the unified Song woodblock Xuan-paper UI, Multi-Agent Dialogue, TianGong Radar, Multimodal Reader, and Multi-Discipline Library):
 
 [![TianGong Academic Agent Demo](./docs/demo/tiangong_demo_poster.jpg)](./docs/demo/tiangong_demo.mp4)
 
