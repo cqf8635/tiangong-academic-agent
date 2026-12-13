@@ -124,12 +124,12 @@ class TianGongRadarController {
 
     // 研讨联动自动纳卷入阁持久化偏好
     if (this.autoIngestCheckbox) {
-      const saved = localStorage.getItem("radar_auto_ingest_enabled");
+      const saved = window.YunshanShared.preferences.get("radar_auto_ingest", null, ["radar_auto_ingest_enabled"]);
       if (saved !== null) {
         this.autoIngestCheckbox.checked = (saved === "true");
       }
       this.autoIngestCheckbox.addEventListener("change", (e) => {
-        localStorage.setItem("radar_auto_ingest_enabled", e.target.checked ? "true" : "false");
+        window.YunshanShared.preferences.set("radar_auto_ingest", e.target.checked ? "true" : "false");
       });
     }
 
@@ -171,6 +171,10 @@ class TianGongRadarController {
   }
 
   switchView(mode) {
+    const tabLibrary = document.getElementById("tab-nav-library");
+    const layoutLibrary = document.getElementById("library-layout");
+    if (tabLibrary) tabLibrary.classList.remove("active");
+    if (layoutLibrary) layoutLibrary.style.display = "none";
     if (mode === "radar") {
       this.radarOpened = true;
       this.tabDialogue.classList.remove("active");
@@ -580,10 +584,7 @@ class TianGongRadarController {
         .join(" ");
 
       // 作者列表与标题统一走全局 TeX 变音符与公式清洗（如 Du\v{s}an Suboti\'{c} -> Dušan Subotić）
-      const cleanText = (t) =>
-        typeof window.cleanAcademicMathText === "function"
-          ? window.cleanAcademicMathText(t || "")
-          : (t || "");
+      const cleanText = (t) => window.YunshanShared.math.clean(t || "");
       const authorsStr = cleanText((paper.authors || []).join(", ")) || "佚名学者";
       const cleanedTitle = cleanText(paper.title || "");
 
@@ -602,10 +603,7 @@ class TianGongRadarController {
       }
 
       // 智能提取该论著的独特核心创新贡献与核心要旨句子 (先走全局 MathML/LaTeX 清洗，杜绝脏宏与模板化重复)
-      const cleanedSummary =
-        typeof window.cleanAcademicMathText === "function"
-          ? window.cleanAcademicMathText(paper.summary || "")
-          : (paper.summary || "");
+      const cleanedSummary = window.YunshanShared.math.clean(paper.summary || "");
       const coreThesis = this.extractCoreThesis(cleanedSummary, paper.title, primaryCat);
 
       const publishedDate = this.formatPublishedDate(paper.published_at);
@@ -1017,21 +1015,7 @@ class TianGongRadarController {
   renderMathEquations(targetElement) {
     const root = targetElement || this.paperListContainer;
     const doRender = () => {
-      if (!window.renderMathInElement || !root) return;
-      try {
-        window.renderMathInElement(root, {
-          delimiters: [
-            { left: "$$", right: "$$", display: true },
-            { left: "$", right: "$", display: false },
-            { left: "\\(", right: "\\)", display: false },
-            { left: "\\[", right: "\\]", display: true },
-          ],
-          throwOnError: false,
-          ignoredTags: ["script", "noscript", "style", "textarea", "pre", "code"],
-        });
-      } catch (e) {
-        console.warn("KaTeX renderMathInElement error:", e);
-      }
+      window.YunshanShared.math.renderElement(root);
     };
 
     if (window.renderMathInElement) {

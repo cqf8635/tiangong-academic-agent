@@ -29,15 +29,9 @@ def test_background_sync_stops_after_circuit_breaker_activates(tmp_path, monkeyp
     assert searcher.calls == 1
 
 
-def test_scheduler_does_not_start_full_sync_immediately_on_process_start(monkeypatch):
+def test_radar_sync_engine_has_no_background_scheduler():
     engine = mod.RadarSyncEngine(SimpleNamespace())
-    calls = []
-    monkeypatch.setattr(engine, "sync_core_majors_now", lambda: calls.append("sync"))
 
-    def stop_on_first_wait(_seconds):
-        engine._stop_event.set()
-
-    monkeypatch.setattr(mod.time, "sleep", stop_on_first_wait)
-    engine._background_loop()
-
-    assert calls == []
+    assert not hasattr(engine, "_background_loop")
+    assert not hasattr(engine, "start_scheduler")
+    assert not hasattr(engine, "stop_scheduler")

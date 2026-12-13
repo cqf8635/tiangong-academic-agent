@@ -330,11 +330,11 @@
       const safePx = Number.isFinite(num) && num >= 13 && num <= 22 ? String(num) : '16';
       document.documentElement.style.fontSize = `${safePx}px`;
       try {
-        localStorage.setItem(FONT_SCALE_KEY, safePx);
+        window.YunshanShared.preferences.set('font_scale_px', safePx);
       } catch (_) {}
       pills.forEach((b) => b.classList.toggle('active', String(parseFloat(b.getAttribute('data-px'))) === safePx));
     };
-    const savedPx = localStorage.getItem(FONT_SCALE_KEY) || '16';
+    const savedPx = window.YunshanShared.preferences.get('font_scale_px', '16', [FONT_SCALE_KEY]);
     applyFontScale(savedPx);
     pills.forEach((btn) => {
       btn.addEventListener('click', (e) => {

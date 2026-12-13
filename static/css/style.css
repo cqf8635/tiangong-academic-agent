@@ -1258,6 +1258,55 @@ body.mist-mountain-theme {
   word-break: keep-all;
 }
 
+.rich-table-wrap {
+  width: 100%;
+  margin: 14px 0;
+  overflow-x: auto;
+  border: 1px solid var(--color-silk-border);
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.58);
+}
+
+/* Keep Markmap nodes readable. Long evidence prose belongs in the answer and
+   source page, not in one unbounded horizontal branch. */
+.markmap-foreign > div {
+  width: 520px !important;
+  max-width: 520px !important;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+}
+.markmap-foreign p {
+  white-space: normal !important;
+}
+
+.markdown-body-text table.rich-table {
+  display: table;
+  width: 100%;
+  min-width: 560px;
+  margin: 0;
+  border: 0;
+  table-layout: auto;
+}
+
+.markdown-body-text table.rich-table th,
+.markdown-body-text table.rich-table td {
+  min-width: 120px;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.markdown-body-text table.rich-table th {
+  background: rgba(24, 76, 67, 0.08);
+  color: var(--color-pine-jade);
+}
+
+.markdown-body-text table.rich-table tbody tr:nth-child(even) {
+  background: rgba(248, 250, 252, 0.72);
+}
+
 /* 规范代码块展示 (Code Box & Syntax Block) */
 .code-box {
   margin: 12px 0;
@@ -2314,6 +2363,19 @@ body.mist-mountain-theme {
 }
 
 .evidence-card-header { display: block; line-height: 1.55; font-weight: 700; }
+.evidence-card-cite { color: #0284c7; margin-right: 4px; }
+.evidence-card-doc { display: inline; }
+.evidence-card-location,
+.evidence-card-source {
+  display: inline-block;
+  margin-left: 6px;
+  color: var(--color-ink-muted);
+  font-size: 0.78em;
+  font-weight: 600;
+}
+.evidence-card-source {
+  color: var(--color-pine-jade);
+}
 .evidence-source { font-weight: 900; font-size: 0.74rem; color: var(--color-pine-jade); }
 .evidence-score {
   font-family: var(--font-mono);
@@ -2327,6 +2389,76 @@ body.mist-mountain-theme {
 }
 
 .evidence-text { font-size: 0.74rem; color: var(--color-ink-deep); line-height: 1.5; font-weight: 500; }
+
+/* Evidence snippets may contain long display equations extracted from PDFs. */
+.evidence-card-body {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.evidence-card-body .katex-display,
+.evidence-card-body .math-display-wrap {
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 4px 0;
+  text-align: left;
+}
+.evidence-card-body .katex {
+  white-space: normal;
+}
+.evidence-card .evidence-img-box {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: none;
+  overflow: visible;
+  background: rgba(248, 246, 239, 0.92);
+}
+.evidence-card .evidence-thumbnail {
+  width: 100%;
+  height: auto;
+  max-height: 280px;
+  object-fit: contain;
+  object-position: top center;
+}
+.evidence-card .img-zoom-tag {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: left;
+}
+.evidence-table-preview {
+  max-width: 100%;
+  overflow-x: auto;
+  font-size: 0.78rem;
+}
+.evidence-table-preview .rich-table-wrap {
+  margin: 0;
+  min-width: 520px;
+}
+.evidence-raw-details {
+  margin-top: 4px;
+  color: var(--color-ink-muted);
+  font-size: 0.78em;
+}
+.evidence-raw-details summary {
+  cursor: pointer;
+  color: var(--color-pine-jade);
+}
+.evidence-raw-details > div {
+  margin-top: 5px;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 
 .evidence-snapshot-box {
   margin-top: 4px;
@@ -3650,7 +3782,7 @@ body.mist-mountain-theme .evidence-img-box,
 body.mist-mountain-theme .evidence-image-container {
   width: 100% !important;
   max-width: 100% !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   background: #f4f2ec !important;
   border-color: rgba(152, 148, 138, 0.34) !important;
 }

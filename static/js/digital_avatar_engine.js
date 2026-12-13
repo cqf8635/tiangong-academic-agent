@@ -216,12 +216,8 @@
       let formulaHtml = '';
       if (formula) {
         const cleanMath = formula.replace(/^\$\$|\$\$$/g, '').trim();
-        if (window.katex) {
-          try {
-            formulaHtml = window.katex.renderToString(cleanMath, { displayMode: true, throwOnError: false });
-          } catch (_) {
-            formulaHtml = `<span style="font-family: var(--font-mono); color: #fde047;">${cleanMath}</span>`;
-          }
+        if (window.YunshanShared?.math) {
+          formulaHtml = window.YunshanShared.math.renderFormula(cleanMath, true);
         } else {
           formulaHtml = `<span style="font-family: var(--font-mono); color: #fde047;">${cleanMath}</span>`;
         }

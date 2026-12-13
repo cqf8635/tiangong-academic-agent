@@ -31,12 +31,14 @@ document.addEventListener('DOMContentLoaded', () => {
   const streamLogs = document.getElementById('stream-logs');
   const globalAudio = document.getElementById('global-tts-audio');
 
-  let currentSessionId = "session_ai";
+  let currentSessionId = null;
   let isRecording = false;
+  let chatRequestPending = false;
+  let chatRequestSequence = 0;
 
   const selectTtsVoice = document.getElementById('select-tts-voice');
   if (selectTtsVoice) {
-    const savedVoice = localStorage.getItem('preferred_tts_voice');
+    const savedVoice = window.YunshanShared.preferences.get('tts_voice', null, ['preferred_tts_voice']);
     if (savedVoice) {
       if (!Array.from(selectTtsVoice.options).some(option => option.value === savedVoice)) {
         selectTtsVoice.add(new Option(savedVoice, savedVoice));
@@ -44,12 +46,12 @@ document.addEventListener('DOMContentLoaded', () => {
       selectTtsVoice.value = savedVoice;
     }
     selectTtsVoice.addEventListener('change', () => {
-      localStorage.setItem('preferred_tts_voice', selectTtsVoice.value);
+      window.YunshanShared.preferences.set('tts_voice', selectTtsVoice.value);
     });
   }
 
   function getCurrentVoice() {
-    return selectTtsVoice ? selectTtsVoice.value : (localStorage.getItem('preferred_tts_voice') || 'zh-CN-XiaoyiNeural');
+    return selectTtsVoice ? selectTtsVoice.value : window.YunshanShared.preferences.get('tts_voice', 'zh-CN-XiaoyiNeural', ['preferred_tts_voice']);
   }
 
   // =========================================================================
@@ -104,72 +106,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (hubStatusText) hubStatusText.textContent = text;
   }
 
-  function highlightGraphPipelineStep(stepIdx) {
-    if (hubCoordinator) hubCoordinator.classList.add('active-node');
-
-    if (stepIdx === 0) {
-      // 0. 主调度中枢解析意图
-      resetGraphNodes();
-      setHubStatus('规划路径中');
-      setOrbitNode(1, 'running', '🎯 意图解析中');
-    } else if (stepIdx === 1) {
-      // 1. 感知交叉学科，派生特派专家与知识检索
-      setOrbitNode(1, 'active', '✅ 意图已解耦');
-      setOrbitNode(2, 'running', '🌐 全网文献发现');
-      setOrbitNode(3, 'running', '⚡ 经卷知识对齐');
-      setHubStatus('双路文献与专家检索');
-    } else if (stepIdx === 2) {
-      // 2. 证据整理归纳席位去噪清洗与机制骨架提炼
-      setOrbitNode(1, 'active', '✅ 意图已解耦');
-      setOrbitNode(2, 'active', '✅ 权威文献已锁定');
-      setOrbitNode(3, 'running', '📑 证据清洗与归纳');
-      setHubStatus('跨源证据清洗归纳');
-    } else if (stepIdx === 3) {
-      // 3. 专家并行推导数理公式
-      setOrbitNode(1, 'active', '✅ 意图已解耦');
-      setOrbitNode(2, 'active', '✅ 权威文献已锁定');
-      setOrbitNode(3, 'active', '✅ 证据备忘录已生成');
-      setOrbitNode(4, 'running', '🔬 特派专家数理推导');
-      setHubStatus('特派专家推演中');
-    } else if (stepIdx === 4) {
-      // 4. 学术质询席位审视去冗
-      setOrbitNode(1, 'active', '✅ 意图已解耦');
-      setOrbitNode(2, 'active', '✅ 权威文献已锁定');
-      setOrbitNode(3, 'active', '✅ 证据备忘录已生成');
-      setOrbitNode(4, 'running', '🧐 质询专员去冗审度');
-      setHubStatus('博弈质询·去冗提纯');
-    } else if (stepIdx === 5) {
-      // 5. 主研反思重构终稿
-      setOrbitNode(1, 'active', '✅ 意图已解耦');
-      setOrbitNode(2, 'active', '✅ 权威文献已锁定');
-      setOrbitNode(3, 'active', '✅ 证据备忘录已生成');
-      setOrbitNode(4, 'running', '✍️ 主研反思·重构终稿');
-      setHubStatus('终版反思重构中');
-    } else if (stepIdx === 6) {
-      // 6. 研讨闭环，生成脉络与导图
-      setOrbitNode(1, 'active', '✅ 意图已解耦');
-      setOrbitNode(2, 'active', '✅ 权威文献已锁定');
-      setOrbitNode(3, 'active', '✅ 证据备忘录已生成');
-      setOrbitNode(4, 'active', '✅ 数理方案终审闭环');
-      setOrbitNode(6, 'running', '🗺️ 提炼脉络与导图');
-      setHubStatus('提炼全景思维导图');
-    } else if (stepIdx >= 7) {
-      // 7. 音画呈现与共识交付
-      setOrbitNode(1, 'active', '✅ 意图已解耦');
-      setOrbitNode(2, 'active', '✅ 权威文献已锁定');
-      setOrbitNode(3, 'active', '✅ 证据备忘录已生成');
-      setOrbitNode(4, 'active', '✅ 数理方案终审闭环');
-      setOrbitNode(6, 'active', '✅ 导图脉络就绪');
-      setOrbitNode(7, 'running', '🔊 音画呈现准备中');
-      setHubStatus('协同共识交付中');
-    }
-  }
-
   function highlightGraphFromResult(data) {
     if (!data) return;
 
-    // 1. 意图拆解节点必然已完成
-    setOrbitNode(1, 'active', '✅ 意图解耦完成');
+    const resolved = data.intent_decision && data.intent_decision.is_resolved !== false;
+    setOrbitNode(1, resolved ? 'active' : 'idle', resolved ? '✅ 意图已识别' : '意图未确认');
 
     // 2 & 3. 检查文献与经卷证据
     const evidence = data.retrieved_evidence || [];
@@ -230,7 +171,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function highlightGraphStep(stepName, targetAgent = null) {
     if (stepName === 'ROUTING') {
-      highlightGraphPipelineStep(0);
+      resetGraphNodes();
+      setHubStatus('等待研讨结果');
     } else if (stepName === 'EXECUTING') {
       let nodeMap = {
         'OnlinePaperSearchAgent': 2,
@@ -370,6 +312,8 @@ document.addEventListener('DOMContentLoaded', () => {
     showMindmapEmptyState();
     sessionTurnsMindmaps = [];
     currentFullBookMindmap = '';
+    currentFullBookMindmapDoc = '';
+    currentMindmapScope = 'current';
     currentActiveDocumentName = '';
     if (userInput) {
       userInput.value = '';
@@ -377,19 +321,21 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  async function loadSessions(targetSelectId = null) {
+  // 只有页面初始化需要恢复会话。刷新侧栏时不要重载消息或清空输入框。
+  async function loadSessions(restore = false) {
+    const sequence = chatRequestSequence;
     try {
       const resp = await fetch('/api/sessions');
       const data = await resp.json();
+      if (sequence !== chatRequestSequence) return;
       const sessions = data.sessions || [];
-      
       renderSessionList(sessions);
+      if (!restore || userInput?.value) return;
 
-      if (targetSelectId) {
-        currentSessionId = targetSelectId;
-        await switchSession(targetSelectId);
+      const savedId = localStorage.getItem('antigravity_active_session');
+      if (savedId && sessions.some(s => s.session_id === savedId)) {
+        await switchSession(savedId);
       } else {
-        // 默认进入纯净新会话界面，不自动回放历史旧对话
         await initFreshBlankChat();
       }
     } catch (e) {
@@ -424,6 +370,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('.session-item').forEach(item => {
       item.addEventListener('click', (e) => {
         if (e.target.closest('.session-actions')) return;
+        if (item.dataset.id === currentSessionId && chatRequestPending) return;
         switchSession(item.dataset.id);
       });
     });
@@ -522,15 +469,79 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function preprocessMindmapMath(mdText) {
     if (!mdText) return '';
-    let res = String(mdText);
+    let res = window.YunshanShared.math.clean(mdText)
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '');
+    const codeBlocks = [];
+    res = res.replace(/```[\s\S]*?```/g, (block) => {
+      const token = `@@MINDMAP_CODE_${codeBlocks.length}@@`;
+      codeBlocks.push(block);
+      return token;
+    });
 
-    // 统一将 \( ... \) 转为标准行内 $ ... $，交由 Markmap 内置 KaTeX 引擎安全渲染，避免二次正则误伤 HTML
-    res = res.replace(/\\\(([\s\S]*?)\\\)/g, (match, formula) => `$${formula.trim()}$`);
+    // Convert paired TeX inline delimiters first. Preserve valid $$ blocks.
+    res = res.replace(/\\\(([\s\S]*?)\\\)/g, (_, formula) => `$${formula.trim()}$`);
+    const displayBlocks = [];
+    res = res.replace(/\$\$([\s\S]*?)\$\$/g, (block) => {
+      const token = `@@MINDMAP_DISPLAY_${displayBlocks.length}@@`;
+      displayBlocks.push(block);
+      return token;
+    });
 
-    // 将导图节点中未带 $ 定界符、但以括号包裹的显式 LaTeX 表达式规范化为 $ ... $
-    res = res.replace(/（([^）\n$]*?\\[a-zA-Z]+[^）\n$]*?)）/g, (match, formula) => `（$${formula.trim()}$）`);
-    res = res.replace(/\(([^)\n$<>]*?\\[a-zA-Z]+[^)\n$<>]*?)\)/g, (match, formula) => `($${formula.trim()}$)`);
+    // Preserve complete environments as one math token. Markmap's parser
+    // supports these through its KaTeX plugin, while a bare environment would
+    // otherwise be split into ordinary node text.
+    const environmentBlocks = [];
+    res = res.replace(/\\begin\{([A-Za-z*]+)\}([\s\S]*?)\\end\{\1\}/g, (block) => {
+      const token = `@@MINDMAP_ENV_${environmentBlocks.length}@@`;
+      environmentBlocks.push(`$$${block}$$`);
+      return token;
+    });
 
+    // Repair the common PDF extraction artifact "$formula$$" without
+    // collapsing valid display-math delimiters elsewhere in the Markdown.
+    res = res.replace(/(^|[^$])\$([^$\n]+?)\$\$(?=$|[\s),.;:!?，。；：）])/gm,
+      (_, prefix, formula) => `${prefix}$${formula}$`);
+    res = res.replace(/@@MINDMAP_DISPLAY_(\d+)@@/g, (_, index) => displayBlocks[Number(index)]);
+
+    // Run the same evidence cleaner over every node. Delimited math stays
+    // intact for Markmap's KaTeX plugin while bare PDF TeX is made readable.
+    res = cleanEvidenceDisplayText(res);
+    // Older cached mindmaps may already contain a truncated formula ending in
+    // an ellipsis. Do not expose that half-command in the node.
+    res = res
+      .replace(/\$[^$\n]*…/g, '公式…')
+      .replace(/\\(?:text|mathrm|mathcal|mathbb|frac|sqrt)\b[^\n]{0,96}…/g, '公式…')
+      .replace(/\$[^$\n]{49,}\$/g, '（公式）');
+    res = res.replace(/@@MINDMAP_ENV_(\d+)@@/g, (_, index) => environmentBlocks[Number(index)]);
+
+    // Markmap treats $$...$$ as a block only when it occupies a standalone
+    // Markdown block. Most generated nodes contain surrounding prose, so the
+    // pair is otherwise shown literally. Convert every remaining display pair
+    // to a compact inline formula after protecting code blocks.
+    res = res.replace(/\${3,}/g, '$$');
+    const compactFormula = (formula) => String(formula || '')
+      .replace(/\r?\n/g, ' ')
+      .replace(/\s{2,}/g, ' ')
+      .replace(/\\cal\b/g, '\\mathcal')
+      .replace(/\\rm\b/g, '\\mathrm')
+      .replace(/\\bf\b/g, '\\mathbf')
+      .trim();
+    res = res.replace(/\$\$([\s\S]*?)\$\$/g, (_, formula) => `$${compactFormula(formula)}$`);
+    res = res.replace(/\\\[([\s\S]*?)\\\]/g, (_, formula) => `$${compactFormula(formula)}$`);
+
+    // Complex formulas are intentionally omitted from the overview map. The
+    // answer and the evidence page retain the complete mathematical source.
+    // This final pass also cleans old cached nodes such as "$公式…".
+    res = res
+      .replace(/\$\$[\s\S]*?\$\$/g, '公式')
+      .replace(/\$[^$\n]*\$/g, '公式')
+      .replace(/\\begin\{[A-Za-z*]+\}[\s\S]*?\\end\{[A-Za-z*]+\}/g, '公式')
+      .replace(/\\(?:text|mathrm|mathcal|mathbb|frac|sqrt|cal|rm|bf)\b[^\n]{0,96}/g, '公式')
+      .replace(/\\[A-Za-z]+(?:\s*\{[^{}\n]*\})?/g, '公式')
+      .replace(/\$+/g, '')
+      .replace(/[{}]/g, '')
+      .replace(/公式(?:\s*公式)+/g, '公式');
+    res = res.replace(/@@MINDMAP_CODE_(\d+)@@/g, (_, index) => codeBlocks[Number(index)]);
     return res;
   }
 
@@ -609,7 +620,8 @@ document.addEventListener('DOMContentLoaded', () => {
       btn.classList.toggle('active', btn.dataset.scope === currentMindmapScope);
     });
 
-    if (sessionTurnsMindmaps.length === 0 && !currentFullBookMindmap) {
+    // 空对话只应阻止“本轮/会话”导图；用户明确切到“全书宏观”时仍需继续请求文献导图。
+    if (sessionTurnsMindmaps.length === 0 && currentMindmapScope !== 'book') {
       showMindmapEmptyState();
       return;
     }
@@ -624,26 +636,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const setTitleWithMath = (el, text) => {
       if (!el) return;
-      const raw = String(text || '');
-      if (window.katex && /(?<!\\)\$[^$\n]+?(?<!\\)\$/.test(raw)) {
-        const parts = [];
-        let lastIdx = 0;
-        const re = /(?<!\\)\$([^$\n]+?)(?<!\\)\$/g;
-        let m;
-        while ((m = re.exec(raw)) !== null) {
-          if (m.index > lastIdx) parts.push(escapeHtml(raw.slice(lastIdx, m.index)));
-          try {
-            parts.push(window.katex.renderToString(m[1].trim(), { displayMode: false, throwOnError: false, output: 'html' }));
-          } catch (_) {
-            parts.push(escapeHtml(m[0]));
-          }
-          lastIdx = m.index + m[0].length;
-        }
-        if (lastIdx < raw.length) parts.push(escapeHtml(raw.slice(lastIdx)));
-        el.innerHTML = parts.join('');
-      } else {
-        el.textContent = raw;
-      }
+      el.innerHTML = window.YunshanShared.math.renderText(text || '');
     };
 
     if (currentMindmapScope === 'current') {
@@ -702,6 +695,28 @@ document.addEventListener('DOMContentLoaded', () => {
     currentFullBookMindmapDoc = '';
     activateTab('tab-mindmap');
     await updateMindmapScopeUI();
+  }
+
+  function selectDocumentWithoutOpeningBookMap(docName, assetId = null) {
+    if (!docName) return;
+    const priorContext = window.YunshanShared.workspace.getActiveDocument();
+    window.YunshanShared.workspace.selectDocument({
+      ...(priorContext && priorContext.filename === docName ? priorContext : {}),
+      assetId: assetId || (priorContext && priorContext.filename === docName ? priorContext.assetId : null),
+      filename: docName,
+      source: 'research',
+    });
+    currentActiveDocumentName = docName;
+    currentFullBookMindmap = '';
+    currentFullBookMindmapDoc = '';
+    currentMindmapScope = 'current';
+
+    const activeTurn = sessionTurnsMindmaps[currentActiveTurnIndex];
+    if (!activeTurn || activeTurn.docName !== docName) {
+      showMindmapEmptyState();
+      return;
+    }
+    updateMindmapScopeUI();
   }
 
   function renderAnswerMindmap(markdownText, topicTitle, docName = '') {
@@ -960,14 +975,6 @@ document.addEventListener('DOMContentLoaded', () => {
   async function createNewChat(customTitle = '新建学术研讨会话') {
     try {
       stopTTS();
-      // 新建会话时，主动清空底部输入框残留文本与上一会话锁定的文档状态
-      if (userInput) {
-        userInput.value = '';
-        userInput.style.height = 'auto';
-      }
-      currentActiveDocumentName = '';
-      currentFullBookMindmap = '';
-      currentFullBookMindmapDoc = '';
       const safeTitle = (typeof customTitle === 'string' && customTitle.trim())
         ? customTitle.trim()
         : '新建学术研讨会话';
@@ -977,9 +984,8 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({ title: safeTitle, domain: 'custom' }),
       });
       const data = await resp.json();
-      currentSessionId = data.session.session_id;
-      localStorage.setItem('antigravity_active_session', currentSessionId);
-      await loadSessions(currentSessionId);
+      await switchSession(data.session.session_id);
+      loadSessions();
       if (userInput) {
         userInput.focus();
       }
@@ -994,8 +1000,52 @@ document.addEventListener('DOMContentLoaded', () => {
       globalAudio.pause();
       globalAudio.currentTime = 0;
     }
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
     setAssistantState('IDLE');
     resetGraphNodes();
+  }
+
+  function playBrowserSpeech(text, triggerBtn = null) {
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined' || !text) return false;
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    const preferredVoice = getCurrentVoice();
+    const voices = window.speechSynthesis.getVoices();
+    const matchingVoice = voices.find((voice) => voice.name === preferredVoice)
+      || voices.find((voice) => voice.lang === preferredVoice)
+      || voices.find((voice) => voice.lang.toLowerCase().startsWith('zh'));
+    if (matchingVoice) {
+      utterance.voice = matchingVoice;
+      utterance.lang = matchingVoice.lang;
+    } else {
+      utterance.lang = preferredVoice.split('-').slice(0, 2).join('-') || 'zh-CN';
+    }
+    utterance.rate = 1;
+    utterance.onstart = () => {
+      setAssistantState('SPEAKING');
+      if (triggerBtn) {
+        triggerBtn.textContent = '⏸️ 暂停播报';
+        triggerBtn.disabled = false;
+      }
+    };
+    utterance.onend = () => {
+      setAssistantState('IDLE');
+      if (triggerBtn) {
+        triggerBtn.textContent = '🔊 重新播报';
+        triggerBtn.dataset.active = 'false';
+        triggerBtn.disabled = false;
+      }
+    };
+    utterance.onerror = () => {
+      setAssistantState('IDLE');
+      if (triggerBtn) {
+        triggerBtn.textContent = '🔊 播放搭档语音';
+        triggerBtn.dataset.active = 'false';
+        triggerBtn.disabled = false;
+      }
+    };
+    window.speechSynthesis.speak(utterance);
+    return true;
   }
 
   const CHAT_SCROLL_PREFIX = 'tiangong_chat_scroll_v1::';
@@ -1038,6 +1088,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (raw) saved = JSON.parse(raw);
     } catch (_) {}
 
+    const sequence = chatRequestSequence;
     const applyPos = () => {
       const maxScroll = Math.max(0, chatFeed.scrollHeight - chatFeed.clientHeight);
       if (saved && typeof saved.scrollTop === 'number' && maxScroll > 0) {
@@ -1061,6 +1112,7 @@ document.addEventListener('DOMContentLoaded', () => {
     applyPos();
     // 等待 KaTeX / Mermaid 异步撑开高度后再精确定位一次
     setTimeout(() => {
+      if (sequence !== chatRequestSequence) return;
       applyPos();
       isRestoringChatScroll = false;
     }, 260);
@@ -1085,8 +1137,16 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function setChatPending(pending) {
+    chatRequestPending = pending;
+    if (btnSend) btnSend.disabled = pending;
+    if (btnMic) btnMic.disabled = pending;
+  }
+
   async function switchSession(sessionId) {
     if (!sessionId) return;
+    const sequence = ++chatRequestSequence;
+    setChatPending(false);
     if (currentSessionId && currentSessionId !== sessionId) {
       saveChatScrollProgress(currentSessionId);
     }
@@ -1105,6 +1165,9 @@ document.addEventListener('DOMContentLoaded', () => {
     sessionTurnsMindmaps = [];
     currentActiveTurnIndex = 0;
     currentMindmapScope = 'current';
+    currentFullBookMindmap = '';
+    currentFullBookMindmapDoc = '';
+    currentActiveDocumentName = '';
 
     // 严密更新侧边栏高亮
     document.querySelectorAll('.session-item').forEach(el => {
@@ -1116,6 +1179,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const resp = await fetch(`/api/sessions/${sessionId}`);
       const data = await resp.json();
+      if (sequence !== chatRequestSequence) return;
       const session = data.session;
 
       const rawTitle = session.title || '学术研讨会话';
@@ -1215,10 +1279,12 @@ document.addEventListener('DOMContentLoaded', () => {
       await updateMindmapScopeUI();
 
       setTimeout(() => {
+        if (sequence !== chatRequestSequence) return;
         renderLatexEquations(chatFeed);
         restoreChatScrollProgress(sessionId);
       }, 50);
     } catch (e) {
+      if (sequence !== chatRequestSequence) return;
       isRestoringChatScroll = false;
       chatFeed.innerHTML = `<div class="empty-hint">加载历史失败: ${e.message}</div>`;
     }
@@ -1260,9 +1326,8 @@ document.addEventListener('DOMContentLoaded', () => {
         try {
           const resp = await fetch('/api/sessions/clear_all', { method: 'POST' });
           const data = await resp.json();
-          currentSessionId = data.initial_session.session_id;
+          await switchSession(data.initial_session.session_id);
           await loadSessions();
-          switchSession(currentSessionId);
         } catch (e) {
           console.error('清空所有会话失败:', e);
         }
@@ -1421,6 +1486,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // 5. 发送消息与拓扑网络实时联动
   // =========================================================================
   async function handleSendMessage(text = null, isVoice = false) {
+    if (chatRequestPending) return;
     if (isUploadingAttachedDoc) {
       alert('文档仍在解析并建立检索索引中，请稍候 1~2 秒再发送。');
       return;
@@ -1432,68 +1498,44 @@ document.addEventListener('DOMContentLoaded', () => {
     // 既没有文字也没有图片/文档时，不发送
     if (!rawQuery && !attachedImg && !attachedDoc) return;
 
-    const query = rawQuery || (attachedDoc ? `请解析并总结文档《${attachedDoc}》的核心内容。` : '');
-
-    const welcomeCard = chatFeed.querySelector('.welcome-scroll-card, .empty-hint');
-    if (welcomeCard) welcomeCard.remove();
-
-    const currentTurnNum = sessionTurnsMindmaps.length + 1;
-    const displayMsg = attachedDoc && !query.includes(attachedDoc) ? `${query}\n[附带文档: ${attachedDoc}]` : query;
-    appendMessage('user', displayMsg, currentTurnNum, attachedImg);
-
-    // 清空输入与预览
-    userInput.value = '';
-    userInput.style.height = 'auto';
-    setAttachedImage(null);
-    setAttachedDoc(null);
-
-    setAssistantState('THINKING');
-    highlightGraphStep('ROUTING');
-
-    // 在聊天流中插入实时思考与检索状态气泡
-    const thinkingId = 'thinking-' + Date.now();
+    const query = rawQuery || (attachedDoc ? `请解析并总结文档《${attachedDoc}》的核心内容。` : '请分析这张图片。');
+    const requestSequence = ++chatRequestSequence;
     const thinkingDiv = document.createElement('div');
-    thinkingDiv.id = thinkingId;
-    thinkingDiv.className = 'message-bubble agent thinking-bubble';
-    thinkingDiv.innerHTML = `
-      <div class="msg-identity" aria-hidden="true"><img src="img/agent_avatar.jpg?v=2026" alt="羽若" class="msg-avatar-img"></div>
-      <div class="msg-card" style="display: flex; align-items: center; gap: 10px;">
-        <span class="dot pulse-jade"></span>
-        <span id="${thinkingId}-text" style="font-size: 0.82rem; color: var(--color-pine-jade); font-weight: 700;">🔍 羽若正在解析研讨意图并分析内容...</span>
-      </div>
-    `;
-    chatFeed.appendChild(thinkingDiv);
-    chatFeed.scrollTop = chatFeed.scrollHeight;
-
-    const thinkingSteps = [
-      '🔍 主调度中枢 (MasterRouter) 正在解析学术意图并规划执行管线...',
-      '🧬 正在感知交叉学科命题，并行派生特派专家子代理推演底层机理...',
-      '📑 证据整理归纳席位 (Evidence Synthesis) 正在跨源去噪清洗与提炼机制论据...',
-      '📚 课题主研导师 (Lead Author) 正在组织理论推导与 LaTeX 数理公式...',
-      '🧐 学术质询席位 (Dialectical Interrogator) 正在审视论据链与去冗提纯...',
-      '✍️ 主研团队正在吸收质询意见，开展认知反思并重构方案终稿...',
-      '⚖️ 研讨闭环成稿中，正在生成高密度学术成果与思维导图...',
-      '🗺️ 正在合成最终多智能体共识方案、思维导图与高保真语音播报...'
-    ];
-    let stepIdx = 0;
-    highlightGraphPipelineStep(0);
-    const thinkingTimer = setInterval(() => {
-      stepIdx = (stepIdx + 1) % thinkingSteps.length;
-      const tSpan = document.getElementById(`${thinkingId}-text`);
-      if (tSpan) tSpan.textContent = thinkingSteps[stepIdx];
-      highlightGraphPipelineStep(stepIdx);
-    }, 4500);
-
+    setChatPending(true);
     try {
+      isRestoringChatScroll = false;
+      chatFeed.querySelector('.welcome-scroll-card, .empty-hint')?.remove();
+      const currentTurnNum = chatFeed.querySelectorAll('.message-bubble.user').length + 1;
+      const displayMsg = attachedDoc && !query.includes(attachedDoc) ? `${query}\n[附带解析文档: ${attachedDoc}]` : query;
+      appendMessage('user', displayMsg, currentTurnNum, attachedImg);
+
+      userInput.value = '';
+      userInput.style.height = 'auto';
+      setAttachedImage(null);
+      setAttachedDoc(null);
+
+      setAssistantState('THINKING');
+      highlightGraphStep('ROUTING');
+      thinkingDiv.className = 'message-bubble agent thinking-bubble';
+      thinkingDiv.innerHTML = `
+        <div class="msg-identity" aria-hidden="true"><img src="img/agent_avatar.jpg?v=2026" alt="羽若" class="msg-avatar-img"></div>
+        <div class="msg-card" style="display: flex; align-items: center; gap: 10px;">
+          <span class="dot pulse-jade"></span>
+          <span>正在等待研讨结果…</span>
+        </div>
+      `;
+      chatFeed.appendChild(thinkingDiv);
+      chatFeed.scrollTop = chatFeed.scrollHeight;
+
       const resp = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          query: query, 
+        body: JSON.stringify({
+          query,
           image_data: attachedImg || null,
           attached_doc: attachedDoc || null,
-          session_id: currentSessionId, 
-          voice: getCurrentVoice() 
+          session_id: currentSessionId,
+          voice: getCurrentVoice()
         }),
       });
 
@@ -1501,9 +1543,13 @@ document.addEventListener('DOMContentLoaded', () => {
 
       const data = await resp.json();
 
-      clearInterval(thinkingTimer);
-      const placeholder = document.getElementById(thinkingId);
-      if (placeholder) placeholder.remove();
+      if (requestSequence !== chatRequestSequence) return;
+
+      // 空白页首次发送由 /api/chat 建立会话，后续追问沿用返回的 ID。
+      if (data.session_id) {
+        currentSessionId = data.session_id;
+        localStorage.setItem('antigravity_active_session', currentSessionId);
+      }
 
       // 拓扑图执行节点根据后端实际执行情况精确高亮
       highlightGraphFromResult(data);
@@ -1511,6 +1557,8 @@ document.addEventListener('DOMContentLoaded', () => {
       const control = data.control_result || {};
       if (control.action === 'clear_session' && control.status === 'completed') {
         await switchSession(data.session_id);
+        loadSessions();
+        return;
       }
       if (typeof control.is_recording === 'boolean') {
         setMeetingRecordingState(control.is_recording);
@@ -1520,7 +1568,7 @@ document.addEventListener('DOMContentLoaded', () => {
           selectTtsVoice.add(new Option(control.tts_voice, control.tts_voice));
         }
         selectTtsVoice.value = control.tts_voice;
-        localStorage.setItem('preferred_tts_voice', control.tts_voice);
+        window.YunshanShared.preferences.set('tts_voice', control.tts_voice);
       }
       appendAgentMessage(data, currentTurnNum);
 
@@ -1543,20 +1591,9 @@ document.addEventListener('DOMContentLoaded', () => {
         loadDocumentList();
       }
 
-      // 刷新会话列表与标题并保持当前会话聚焦
-      if (data.session_id) {
-        currentSessionId = data.session_id;
-        const sessionsResp = await fetch('/api/sessions');
-        const sData = await sessionsResp.json();
-        renderSessionList(sData.sessions || []);
-        document.querySelectorAll('.session-item').forEach(item => {
-          item.classList.toggle('active', item.dataset.id === currentSessionId);
-        });
-      }
+      loadSessions();
     } catch (err) {
-      const placeholder = document.getElementById(thinkingId);
-      if (placeholder) placeholder.remove();
-
+      if (requestSequence !== chatRequestSequence) return;
       appendAgentMessage({
         final_answer: `⚠️ **[研讨请求发生异常]**: ${err.message}\n\n请检查网络或稍后重新发送。`,
         intent_decision: { intent: 'error' },
@@ -1564,6 +1601,9 @@ document.addEventListener('DOMContentLoaded', () => {
       });
       setAssistantState('IDLE');
       resetGraphNodes();
+    } finally {
+      thinkingDiv.remove();
+      if (requestSequence === chatRequestSequence) setChatPending(false);
     }
   }
 
@@ -1605,21 +1645,21 @@ document.addEventListener('DOMContentLoaded', () => {
         imgHtml = `<img src="${imageUrl}" alt="附带截图" class="user-msg-image-thumb" onclick="openImageModal('${imageUrl}', '学者附带截图')" />`;
       }
       let userHtml = `<p>${escapeHtml(text)}</p>`;
-      if (window.katex && /(\$[^$\n]+\$|（[^）\n]*?\\[a-zA-Z]+[^）\n]*?）|\([^)\n]*?\\[a-zA-Z]+[^)\n]*?\))/.test(text)) {
+      if (window.YunshanShared?.math && /(\$[^$\n]+\$|（[^）\n]*?\\[a-zA-Z]+[^）\n]*?）|\([^)\n]*?\\[a-zA-Z]+[^)\n]*?\))/.test(text)) {
         const rendered = text
           .replace(/（([^）\n]*?\\[a-zA-Z]+[^）\n]*?)）/g, (m, f) => {
             try {
-              return `（${window.katex.renderToString(f.trim(), { displayMode: false, throwOnError: false })}）`;
+              return `（${window.YunshanShared.math.renderFormula(f.trim(), false)}）`;
             } catch (_) { return m; }
           })
           .replace(/\(([^)\n]*?\\[a-zA-Z]+[^)\n]*?)\)/g, (m, f) => {
             try {
-              return `(${window.katex.renderToString(f.trim(), { displayMode: false, throwOnError: false })})`;
+              return `(${window.YunshanShared.math.renderFormula(f.trim(), false)})`;
             } catch (_) { return m; }
           })
           .replace(/\$([^$\n]+)\$/g, (m, f) => {
             try {
-              return window.katex.renderToString(f.trim(), { displayMode: false, throwOnError: false });
+              return window.YunshanShared.math.renderFormula(f.trim(), false);
             } catch (_) { return m; }
           });
         userHtml = `<p>${rendered}</p>`;
@@ -1633,7 +1673,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     chatFeed.appendChild(msgDiv);
     if (!isRestoringChatScroll) {
-      if (role === 'agent') {
+      if (sender === 'agent') {
         // 新研讨回答到达时停在回答开头，方便从第一部分顺着往下读
         chatFeed.scrollTop = Math.max(0, msgDiv.offsetTop - 12);
       } else {
@@ -1693,6 +1733,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const rawLines = answerMd.split('\n');
     let inCode = false;
     let currentSection = null;
+    let tableNoted = false;
 
     for (const raw of rawLines) {
       const line = raw.trim();
@@ -1705,6 +1746,10 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // 彻底排除表格数据行
       if (line.startsWith('|') || line.includes('| ---') || (line.split('|').length > 2)) {
+        if (!tableNoted && currentSection) {
+          lines.push('- 📊 表格数据已在正文中以表格显示');
+          tableNoted = true;
+        }
         continue;
       }
 
@@ -1719,6 +1764,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const level = Math.min(hashes.length, 3) + 1;
         lines.push(`${'#'.repeat(level)} ${txt}`);
         currentSection = txt;
+        tableNoted = false;
         continue;
       }
 
@@ -1733,6 +1779,7 @@ document.addEventListener('DOMContentLoaded', () => {
           lines.push(`## ${txt}`);
         }
         currentSection = txt;
+        tableNoted = false;
         continue;
       }
 
@@ -2051,20 +2098,8 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    if (window.renderMathInElement) {
-      const badgesContainer = msgDiv.querySelector('.evidence-badges');
-      if (badgesContainer) {
-        try {
-          window.renderMathInElement(badgesContainer, {
-            delimiters: [
-              {left: '$', right: '$', display: false},
-              {left: '\\(', right: '\\)', display: false}
-            ],
-            throwOnError: false
-          });
-        } catch (_) {}
-      }
-    }
+    const badgesContainer = msgDiv.querySelector('.evidence-badges');
+    if (badgesContainer) window.YunshanShared.math.renderElement(badgesContainer);
 
     const playBtn = msgDiv.querySelector('.btn-replay-audio');
     if (playBtn) {
@@ -2128,13 +2163,16 @@ document.addEventListener('DOMContentLoaded', () => {
         if (d.audio_url) {
           targetUrl = d.audio_url;
           if (triggerBtn) triggerBtn.dataset.url = d.audio_url;
+        } else {
+          console.warn('服务器语音合成不可用，切换到浏览器语音。');
         }
       } catch (e) {
-        console.error('Synthesize fallback error:', e);
+        console.warn('服务器语音合成请求失败，切换到浏览器语音:', e);
       }
     }
 
     if (!targetUrl) {
+      if (textFallback && playBrowserSpeech(textFallback, triggerBtn)) return;
       if (triggerBtn) {
         triggerBtn.textContent = '🔊 播放搭档语音';
         triggerBtn.disabled = false;
@@ -2295,7 +2333,7 @@ document.addEventListener('DOMContentLoaded', () => {
         currentActiveDocumentName = docs[0].filename;
       }
       const docsHtml = docs.map(doc => `
-        <div class="doc-item" data-filename="${escapeHtml(doc.filename)}" style="cursor: pointer; display: flex; align-items: center; justify-content: space-between;">
+        <div class="doc-item" data-filename="${escapeHtml(doc.filename)}" data-asset-id="${escapeHtml(doc.asset_id || '')}" style="cursor: pointer; display: flex; align-items: center; justify-content: space-between;">
           <div style="display: flex; align-items: center; gap: 6px; flex: 1; overflow: hidden;">
             <span class="doc-name" title="${escapeHtml(doc.filename)}" style="flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(doc.filename)}</span>
             <span class="doc-badge ${doc.type}">${doc.type}</span>
@@ -2402,7 +2440,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if (e.target.closest('button')) return;
           const fn = el.dataset.filename;
           if (fn) {
-            loadAndRenderBookMindmap(fn);
+            selectDocumentWithoutOpeningBookMap(fn, el.dataset.assetId || null);
           }
         });
       });
@@ -2411,6 +2449,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
+  window.refreshWorkspaceDocuments = async function (focusFilename = null) {
+    await loadDocumentList();
+    if (focusFilename) {
+      selectDocumentWithoutOpeningBookMap(focusFilename);
+    }
+  };
+
   // 🌟 暴露全局经卷知识库与新建会话交互接口，支持天工雷达等跨模块联动
   window.createNewChat = createNewChat;
   window.loadDocumentList = loadDocumentList;
@@ -2418,9 +2463,7 @@ document.addEventListener('DOMContentLoaded', () => {
   window.loadAndRenderBookMindmap = loadAndRenderBookMindmap;
   window.setCurrentActiveDocument = function(fn) {
     if (!fn) return;
-    currentActiveDocumentName = fn;
-    currentFullBookMindmap = '';
-    currentFullBookMindmapDoc = '';
+    selectDocumentWithoutOpeningBookMap(fn);
   };
   window.switchMindmapScope = function(scope) {
     currentMindmapScope = scope;
@@ -2492,9 +2535,119 @@ document.addEventListener('DOMContentLoaded', () => {
     return t;
   }
 
+  // Evidence/search text often contains MathJax annotation fragments without
+  // $...$ delimiters. Wrap complete balanced TeX atoms only in plain-text
+  // spans; leave existing formulas and code untouched.
+  function wrapUndelimitedTexAtoms(text) {
+    const protectedParts = String(text || '').split(/(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\]|(?<!\\)\$[^$\n]+?\$)/g);
+    const renderPlain = (plain) => {
+      let source = plain.replace(/\\\\(?=[A-Za-z{}])/g, '\\').replace(/\\(?:displaystyle|textstyle|scriptstyle|left|right)\b\s*/g, '');
+      const symbols = {
+        subset: '⊂', supset: '⊃', subseteq: '⊆', supseteq: '⊇', in: '∈', notin: '∉',
+        times: '×', cdot: '·', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥',
+        neq: '≠', ne: '≠', approx: '≈', equiv: '≡', propto: '∝', to: '→', rightarrow: '→',
+        leftarrow: '←', mapsto: '↦', infty: '∞', int: '∫', sum: '∑', prod: '∏',
+        alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', theta: 'θ', lambda: 'λ', mu: 'μ',
+        sigma: 'σ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω',
+      };
+      source = source.replace(/\\([A-Za-z]+)\b/g, (match, command) => symbols[command] || match);
+      const commandRe = /\\(mathfrak|mathcal|mathbb|mathbf|mathrm|mathit|boldsymbol|operatorname|frac|dfrac|tfrac|sqrt)\b/g;
+      const readGroup = (input, position) => {
+        while (/\s/.test(input[position] || '') && position < input.length) position++;
+        if (input[position] !== '{') return -1;
+        let depth = 0;
+        for (let i = position; i < input.length; i++) {
+          if (input[i] === '{') depth++;
+          else if (input[i] === '}' && --depth === 0) return i + 1;
+        }
+        return -1;
+      };
+      let output = '', cursor = 0, match;
+      while ((match = commandRe.exec(source))) {
+        const start = match.index;
+        if (start < cursor) continue;
+        let end = readGroup(source, commandRe.lastIndex);
+        if (end < 0) continue;
+        if (/^(?:frac|dfrac|tfrac)$/.test(match[1])) {
+          end = readGroup(source, end);
+          if (end < 0) continue;
+        }
+        while (source[end] === '_' || source[end] === '^') {
+          end++;
+          if (source[end] === '{') {
+            const scriptEnd = readGroup(source, end);
+            if (scriptEnd < 0) break;
+            end = scriptEnd;
+          } else if (end < source.length) end++;
+        }
+        output += source.slice(cursor, start) + '$' + source.slice(start, end) + '$';
+        cursor = end;
+        commandRe.lastIndex = end;
+      }
+      source = output + source.slice(cursor);
+      return source.split(/(\$[^$\n]+?\$)/g).map((part, index) => {
+        if (index % 2) return part;
+        return part.replace(/(?<![A-Za-z\\$])([A-Za-z])\s*([_^])\s*(\{(?:[^{}]|\{[^{}]*\})*\}|[A-Za-z0-9+.-]+)/g,
+          (_, variable, script, value) => `$${variable}${script}${value.replace(/\s+/g, '')}$`);
+      }).join('');
+    };
+    return protectedParts.map((part, index) => index % 2 ? part : renderPlain(part)).join('');
+  }
+
+  // PDF text layers frequently contain TeX commands without a math delimiter.
+  // Keep delimited formulas intact and turn the remaining commands into a
+  // readable, non-source representation. This prevents evidence and Markmap
+  // nodes from exposing strings such as "\\displaystyle" or "\\mathcal".
+  function normalizeBareTexForDisplay(text) {
+    if (window.YunshanShared?.math?.normalizeBareTex) {
+      return window.YunshanShared.math.normalizeBareTex(text);
+    }
+    const protectedParts = String(text || '').split(/(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\]|(?<!\\)\$[^$\n]+?\$)/g);
+    const symbols = {
+      bullet: '•', times: '×', cdot: '·', pm: '±', mp: '∓', le: '≤', leq: '≤',
+      ge: '≥', geq: '≥', neq: '≠', ne: '≠', approx: '≈', equiv: '≡', propto: '∝',
+      to: '→', rightarrow: '→', leftarrow: '←', mapsto: '↦', infty: '∞',
+      int: '∫', sum: '∑', prod: '∏', partial: '∂', nabla: '∇',
+      alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', theta: 'θ', lambda: 'λ',
+      mu: 'μ', sigma: 'σ', omega: 'ω', vartheta: 'ϑ', varphi: 'φ', varpi: 'ϖ',
+      varrho: 'ϱ', varkappa: 'ϰ', varepsilon: 'ϵ', upsilon: 'υ', zeta: 'ζ',
+      eta: 'η', xi: 'ξ', kappa: 'κ', tau: 'τ', phi: 'φ', psi: 'ψ', rho: 'ρ',
+      chi: 'χ', nu: 'ν', iota: 'ι', varnothing: '∅', emptyset: '∅', ell: 'ℓ',
+      subset: '⊂', subseteq: '⊆', supset: '⊃', supseteq: '⊇', in: '∈', notin: '∉',
+      cal: '', mathcal: '', mathbb: '', mathfrak: '', overline: '', underline: '',
+      hat: '^', bar: '', dagger: '†', star: '⋆', circ: '∘', otimes: '⊗', oplus: '⊕',
+      cong: '≅', sim: '∼', simeq: '≃', forall: '∀', exists: '∃',
+    };
+    const plain = (part) => {
+      let out = part
+        .replace(/\\(?:displaystyle|textstyle|scriptstyle|scriptscriptstyle|left|right|quad|qquad)\b\s*/g, '')
+        .replace(/\\(?:,|;|:|!)\s*/g, ' ')
+        .replace(/\\begin\s*\{[^{}]*\}/g, '')
+        .replace(/\\end\s*\{[^{}]*\}/g, '')
+        .replace(/\\(?:overline|underline|bar)\s*\{([^{}]*)\}/g, '$1')
+        .replace(/\\hat\s*\{([^{}]*)\}/g, '^$1')
+        .replace(/\\(?:mathrm|textrm|text|operatorname|mathbf|mathit|mathsf|mathtt|mathbb|mathcal|mathfrak|boldsymbol|cal)\s*\{([^{}]*)\}/g, '$1')
+        .replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '($1)/($2)')
+        .replace(/\\sqrt\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}/g, '√($1)')
+        .replace(/\\([A-Za-z]+)\b/g, (_, command) => symbols[command] || command)
+        .replace(/\\\\/g, ' ')
+        .replace(/_\{([^{}]*)\}/g, '_$1')
+        .replace(/\^\{([^{}]*)\}/g, '^$1')
+        .replace(/[{}]/g, '')
+        .replace(/&/g, ' ')
+        .replace(/\s{2,}/g, ' ');
+      return out;
+    };
+    return protectedParts.map((part, index) => index % 2 ? part : plain(part)).join('');
+  }
+
   function cleanEvidenceDisplayText(rawText) {
     let s = String(rawText || '');
     if (!s) return '';
+    // Repair the PDF text-layer artifact "$formula$$" before any other
+    // delimiter handling. Valid $$formula$$ blocks are left untouched.
+    s = s.replace(/(^|[^$])\$([^$\n]+?)\$\$(?=$|[\s),.;:!?，。；：）])/gm,
+      (_, prefix, formula) => `${prefix}$${formula}$`);
     // 0. 仅在非 $...$ 数学区解码 arXiv 作者名/标题中的 TeX 变音符（如 Du\v{s}an Suboti\'{c} -> Dušan Subotić）
     if (s.includes('\\')) {
       s = s
@@ -2530,7 +2683,7 @@ document.addEventListener('DOMContentLoaded', () => {
       })
       .join('');
 
-    return s;
+    return normalizeBareTexForDisplay(wrapUndelimitedTexAtoms(s));
   }
 
   // 全局共享学术公式清洗与行内渲染入口（主研画卷、天工雷达、经卷精读三页统一复用）
@@ -2547,17 +2700,62 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     evidencePanelList.innerHTML = visibleEvidences.map(({ ev, origIdx }) => {
       let imgHtml = '';
-      if (ev.image_url) {
+      let evidenceImageUrl = ev.image_url || ev.page_image_url || '';
+      const imageDocName = ev.doc_name || ev.title || '';
+      const isLocalPdfEvidence = Boolean(
+        ev.is_local_indexed
+        || ev.evidence_level === 'local_full_doc'
+        || ev.evidence_level === 'local_snippet'
+        || ev.page_image_url
+      );
+      const isPdfEvidence = isLocalPdfEvidence && (
+        String(ev.doc_type || '').toLowerCase() === 'pdf' || /\.pdf$/i.test(imageDocName)
+      );
+      if (!evidenceImageUrl && isPdfEvidence) {
+        const pageMatch = String(ev.page_or_slide || ev.location_label || '').match(/(?:第\s*)?(\d+)\s*页/);
+        const page = pageMatch ? pageMatch[1] : (/^\d+$/.test(String(ev.page_or_slide || '')) ? String(ev.page_or_slide) : '');
+        if (page && imageDocName) {
+          evidenceImageUrl = `/api/documents/page-image?filename=${encodeURIComponent(imageDocName)}&page=${encodeURIComponent(page)}`;
+        }
+      }
+      if (evidenceImageUrl) {
         imgHtml = `
-          <div class="evidence-img-box" onclick="openImageModal('${ev.image_url}', '《${escapeHtml(ev.doc_name || '文献快照')}》 ${escapeHtml(ev.location_label || '')}')">
-            <img src="${ev.image_url}" alt="原图/快照" class="evidence-thumbnail" />
-            <span class="img-zoom-tag">🔍 点击放大原图/页面快照</span>
+          <div class="evidence-img-box" onclick="openImageModal('${escapeHtml(evidenceImageUrl)}', '《${escapeHtml(ev.doc_name || '文献快照')}》 ${escapeHtml(ev.location_label || '')}')">
+            <img src="${escapeHtml(evidenceImageUrl)}" alt="原图/快照" class="evidence-thumbnail" />
+            <span class="img-zoom-tag">🔍 点击查看本页表格、图示与公式原图</span>
           </div>
         `;
       }
       const scoreText = (typeof ev.score === 'number' && !isNaN(ev.score)) ? ` (匹配得分: ${ev.score.toFixed(4)})` : '';
       const docName = ev.doc_name || ev.title || '学术文献';
-      const locLabel = ev.location_label || '';
+      const rawPage = ev.page_or_slide;
+      const pageNumber = Number.isFinite(Number(rawPage)) && Number(rawPage) > 0 ? Number(rawPage) : null;
+      const docType = String(ev.doc_type || '').toLowerCase();
+      const pageLabel = ev.page_label || (pageNumber
+        ? (docType === 'pptx' ? `第 ${pageNumber} 张幻灯片` : docType === 'pdf' || ev.is_local_indexed ? `第 ${pageNumber} 页` : '')
+        : '');
+      const sectionLabel = String(ev.section_label || ev.section || '').trim();
+      const locLabel = [pageLabel, sectionLabel].filter(Boolean).join(' · ') || '页码未提供';
+      const sourceLabel = ev.source_label || (ev.evidence_level === 'local_full_doc' || ev.evidence_level === 'local_snippet'
+        ? '本地文献原文' : (ev.doc_type || '学术来源'));
+      const stripEvidenceArtifacts = (value) => String(value || '')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[(?:原图\/?快照|页面快照|图表原图)\]\([^)]*\)/g, '')
+        .replace(/\s*https?:\/\/localhost(?::\d+)?\/api\/documents\/page-image\?[^\s)]+/gi, '')
+        .trim();
+      const previewText = stripEvidenceArtifacts(ev.preview_text || ev.summary || ev.text || '');
+      const rawEvidenceText = stripEvidenceArtifacts(ev.text || '');
+      const displayEvidenceText = (value) => normalizeBareTexForDisplay(cleanEvidenceDisplayText(value));
+      const hasMarkdownTable = /(?:^|\n)\s*\|[^\n]+\|\s*\n\s*\|?\s*:?-{3,}/.test(previewText);
+      const hasVisualEvidence = Boolean(evidenceImageUrl);
+      const evidenceBodyHtml = hasVisualEvidence
+        ? ''
+        : hasMarkdownTable
+          ? `<div class="evidence-table-preview">${formatMarkdown(previewText)}</div>`
+          : `<div class="evidence-card-body">${formatMathInText(displayEvidenceText(previewText))}</div>`;
+      const rawDetailsHtml = hasVisualEvidence || hasMarkdownTable || !rawEvidenceText || !ev.summary || ev.text === ev.summary
+        ? ''
+        : `<details class="evidence-raw-details"><summary>展开原文核对</summary><div>${formatMathInText(displayEvidenceText(rawEvidenceText))}</div></details>`;
       let linkHtml = '';
       const targetUrl = ev.pdf_url || ev.url;
       if (targetUrl) {
@@ -2572,11 +2770,15 @@ document.addEventListener('DOMContentLoaded', () => {
       return `
         <div class="evidence-card" id="evidence-card-${origIdx}">
           <div class="evidence-card-header">
-            [${origIdx}] 《${formatMathInText(docName)}》 ${escapeHtml(locLabel)}${scoreText}
+            <span class="evidence-card-cite">[${origIdx}]</span>
+            <span class="evidence-card-doc">《${formatMathInText(docName)}》</span>
+            <span class="evidence-card-location">${escapeHtml(locLabel)}</span>
+            <span class="evidence-card-source">${escapeHtml(sourceLabel)}</span>${scoreText}
           </div>
-          <div class="evidence-card-body">${formatMathInText(cleanEvidenceDisplayText(ev.text || ev.summary || ''))}</div>
-          ${linkHtml}
           ${imgHtml}
+          ${evidenceBodyHtml}
+          ${rawDetailsHtml}
+          ${linkHtml}
         </div>
       `;
     }).join('');
@@ -3049,7 +3251,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  if (btnSend) {
+  if (!chatForm && btnSend) {
     btnSend.addEventListener('click', (e) => {
       e.preventDefault();
       handleSendMessage(null, false);
@@ -3058,7 +3260,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (userInput) {
     userInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault();
         handleSendMessage(null, false);
       }
@@ -3342,11 +3544,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  function escapeHtml(value) {
-    return String(value || '').replace(/[&<>'"]/g, (char) => ({
-      '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;'
-    }[char]));
-  }
+  const escapeHtml = window.YunshanShared.escapeHtml;
 
   // 073001 标准数学公式解析器
   function renderMathSource(source, displayMode = false) {
@@ -3388,7 +3586,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const disp = el.getAttribute('data-math-display') === 'true';
       if (src) {
         try {
-          const rendered = window.katex.renderToString(src, { displayMode: disp, throwOnError: false, trust: false });
+          const rendered = window.YunshanShared.math.renderFormula(src, disp);
           const temp = document.createElement('span');
           temp.innerHTML = rendered;
           el.replaceWith(temp.firstElementChild || temp);
@@ -3418,6 +3616,16 @@ document.addEventListener('DOMContentLoaded', () => {
     src = src.replace(/\\\\([a-zA-Z()\[\]{}])/g, '\\$1').replace(/\\([-_])/g, '$1');
     src = src.replace(/\\ensuremath\{([^{}]*)\}/g, '$1').replace(/\\ensuremath\b\s*/g, '');
     const mathTokens = [];
+
+    // Some PDF/MathML extractors omit the surrounding $...$ delimiters and
+    // leave display environments in the evidence snippet. Protect the whole
+    // balanced environment before escaping HTML so KaTeX can render it as one
+    // equation instead of exposing every TeX command as plain text.
+    src = src.replace(/\\begin\{([A-Za-z*]+)\}[\s\S]*?\\end\{\1\}/g, (match) => {
+      const id = `___MATH_ENV_${mathTokens.length}___`;
+      mathTokens.push({ id, content: match, display: true });
+      return id;
+    });
 
     // 1. 提取 display math: $$...$$, \\[...\\]
     src = src.replace(/(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\])/g, (match) => {
@@ -4066,7 +4274,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 初始化
   loadSystemConfig();
-  loadSessions();
+  loadSessions(true);
   loadDocumentList();
   connectVoiceWebSocket();
 });

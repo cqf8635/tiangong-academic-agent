@@ -97,6 +97,7 @@ class UnifiedEvidenceCard:
         version_ref_type: Optional[str] = None,
         published_at: Optional[str] = None,
         temporal_match: Optional[str] = None,
+        image_url: str = "",
     ):
         self.doc_name = doc_name
         self.doc_type = doc_type  # local_pdf | arxiv | openalex | crossref | github | fused_academic
@@ -120,6 +121,7 @@ class UnifiedEvidenceCard:
         self.version_ref_type = version_ref_type
         self.published_at = published_at
         self.temporal_match = temporal_match
+        self.image_url = image_url or ""
         self.sources_merged = [doc_type]
 
     def to_dict(self) -> Dict[str, Any]:
@@ -145,6 +147,7 @@ class UnifiedEvidenceCard:
             "section": self.section or "Core Theory",
             "score": self.score,
             "text": self.text,
+            "image_url": self.image_url,
             "summary": self.summary,
             "arxiv_id": self.arxiv_id,
             "doi": self.doi,
@@ -590,6 +593,7 @@ class CrossSourceHybridRetriever:
                     summary=c.get("summary", ""),
                     published_at=published_at,
                     temporal_match=temporal_match,
+                    image_url=c.get("image_url", ""),
                 ))
             return cards
         except Exception as e:
@@ -918,6 +922,8 @@ class CrossSourceHybridRetriever:
                       "published_at", "temporal_match", "version_ref", "version_ref_type"):
             if not getattr(base, field) and getattr(incoming, field):
                 setattr(base, field, getattr(incoming, field))
+        if not base.image_url and incoming.image_url:
+            base.image_url = incoming.image_url
         if incoming.is_local_indexed and not was_local:
             base.text, _ = merge_text(incoming.text, base.text)
             base.location_label = incoming.location_label

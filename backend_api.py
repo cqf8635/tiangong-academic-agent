@@ -19,8 +19,10 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
+from functools import wraps
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -34,6 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from document_rag_engine import UniversalDocumentRAGEngine
+from document_asset_registry import document_asset_registry
 from intent_recognition_agent import IntentRecognitionAgent
 from master_agent_workflow import GLOBAL_MEMORY_SAVER, MasterAgentState, build_master_workflow, register_stream_callback, system_control_executor
 from system_controls import execute_system_control
@@ -57,8 +60,78 @@ app.add_middleware(
 STATIC_DIR = BASE_DIR / "static"
 UPLOAD_DIR = BASE_DIR / "uploads"
 RECORDS_DIR = BASE_DIR / "records"
+LIBRARY_DIR = BASE_DIR / "library"
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 RECORDS_DIR.mkdir(parents=True, exist_ok=True)
+LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
+
+# 文件落盘、重复检测与向量登记必须作为一个流程串行化；否则两个并发上传可能
+# 同时通过查重，或同名异内容文件覆盖磁盘文件而留下旧向量。
+_UPLOAD_PIPELINE_LOCK = asyncio.Lock()
+
+
+def _serialize_document_pipeline(endpoint):
+    @wraps(endpoint)
+    async def wrapped(*args, **kwargs):
+        async with _UPLOAD_PIPELINE_LOCK:
+            return await endpoint(*args, **kwargs)
+    return wrapped
+
+
+def _unique_upload_path(filename: str) -> Path:
+    """选择不覆盖既有物理文件的上传路径；调用方需持有上传流程锁。"""
+    candidate = UPLOAD_DIR / Path(filename).name
+    if not candidate.exists():
+        return candidate
+    stem, suffix = candidate.stem, candidate.suffix
+    index = 2
+    while True:
+        candidate = UPLOAD_DIR / f"{stem} ({index}){suffix}"
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
+def _normalize_evidence_record(item: Dict[str, Any]) -> Dict[str, Any]:
+    """Attach stable display metadata without changing the cited source text."""
+    record = dict(item or {})
+    raw_page = record.get("page_or_slide")
+    page_number: Optional[int] = None
+    try:
+        candidate = int(raw_page)
+        if candidate > 0:
+            page_number = candidate
+    except (TypeError, ValueError):
+        match = re.search(r"(?:page|p\.?|第)\s*(\d+)", str(record.get("location_label") or ""), re.I)
+        if match:
+            page_number = int(match.group(1))
+
+    doc_type = str(record.get("doc_type") or "").lower()
+    if page_number is not None and doc_type == "pptx":
+        page_label = f"第 {page_number} 张幻灯片"
+    elif page_number is not None and (doc_type == "pdf" or record.get("is_local_indexed")):
+        page_label = f"第 {page_number} 页"
+    else:
+        page_label = ""
+
+    section = str(record.get("section") or "").strip()
+    record["page_label"] = page_label
+    record["section_label"] = section
+    record["source_label"] = (
+        "本地文献原文"
+        if record.get("evidence_level") in {"local_full_doc", "local_snippet"}
+        else str(record.get("doc_type") or "学术来源")
+    )
+    record["preview_text"] = str(record.get("summary") or record.get("text") or "")[:320]
+    if page_number is not None and record.get("is_local_indexed") and (
+        doc_type == "pdf" or str(record.get("doc_name") or "").lower().endswith(".pdf")
+    ) and record.get("doc_name"):
+        record["page_image_url"] = (
+            "/api/documents/page-image?filename="
+            + urllib.parse.quote(str(record["doc_name"]))
+            + f"&page={page_number}"
+        )
+    return record
 
 # 懒加载单例组件 (共享全局单例，避免重复初始化)
 rag_engine = UniversalDocumentRAGEngine()
@@ -76,8 +149,7 @@ master_app = build_master_workflow()
 
 @app.on_event("startup")
 async def on_app_startup():
-    """应用启动挂钩：自动拉起天工雷达后台静默轮询与断点续航同步引擎（重型神经模型默认按需懒加载，避免 16G 内存启动峰值 OOM）"""
-    radar_sync_engine.start_scheduler()
+    """应用启动挂钩：初始化语音事件循环（天工雷达仅按需刷新并读写本地快照；重型神经模型默认按需懒加载，避免 16G 内存启动峰值 OOM）"""
     voice_manager.event_loop = asyncio.get_running_loop()
 
     # 默认按需懒加载 Whisper-large-v3（首次点击麦克风或会议录音时才加载，节省 ~6GB 启动内存峰值）。
@@ -99,7 +171,7 @@ async def on_app_startup():
 
 @app.on_event("shutdown")
 async def on_app_shutdown():
-    radar_sync_engine.stop_scheduler()
+    pass
 
 
 from session_manager import ChatMessage, ConversationSession, SessionManager
@@ -593,6 +665,7 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
                     "score": 0.99,
                     "evidence_level": "local_full_doc",
                     "is_local_indexed": True,
+                    "image_url": getattr(chunk, "image_url", ""),
                 })
         else:
             # 超长巨著（> 12万字）：先按用户提问做全库语义精排召回，再补足开篇与结构片段直至预算上限
@@ -620,6 +693,7 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
                             "score": max(0.92, float(hit.get("score") or 0.92)),
                             "evidence_level": "local_snippet",
                             "is_local_indexed": True,
+                            "image_url": hit.get("image_url", ""),
                         })
             except Exception as search_exc:
                 print(f"⚠️ [AttachedDoc Search Note]: {search_exc}")
@@ -642,6 +716,7 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
                     "score": 0.90,
                     "evidence_level": "local_snippet",
                     "is_local_indexed": True,
+                    "image_url": getattr(chunk, "image_url", ""),
                 })
 
     recent_candidates = SessionManager.get_recent_candidates(session_id)
@@ -672,6 +747,9 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
         "history_summary": history_summary,
         "active_doc": active_doc,
         "topic_state": topic_state,
+        # 以会话已保存的主题为准。空值也要传入，避免沿用检查点中的旧主题。
+        "active_subject": topic_state.get("current_topic") or "",
+        "sub_subject": topic_state.get("sub_topic") or "",
         "recent_paper_candidates": recent_candidates,
         "shared_resources": [],
         "shared_pool": SessionManager.get_shared_pool(session_id, include_content=False),
@@ -771,6 +849,7 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
         result_state.get("final_answer", ""),
         _raw_evidence,
     )
+    _ordered_evidence = [_normalize_evidence_record(item) for item in _ordered_evidence]
     _sync_snapshot = [
         dict(item) for item in (_ordered_evidence if any(item.get("text") or item.get("summary") for item in _ordered_evidence if isinstance(item, dict)) else _raw_candidates)
         if isinstance(item, dict)
@@ -958,6 +1037,7 @@ def _find_duplicate_upload(temp_path: Path, uploaded_size: int, uploaded_sha256:
 
 
 @app.post("/api/documents/upload")
+@_serialize_document_pipeline
 async def upload_document(file: UploadFile = File(...)):
     safe_name = Path(file.filename or "untitled").name
     ext = Path(safe_name).suffix.lower()
@@ -985,18 +1065,31 @@ async def upload_document(file: UploadFile = File(...)):
     existing_doc = await asyncio.to_thread(_find_duplicate_upload, temp_path, uploaded_size, uploaded_sha256)
     if existing_doc is not None:
         temp_path.unlink(missing_ok=True)
+        asset = document_asset_registry.get_path(existing_doc)
+        chunks_count = int(asset.get("chunks_count") or 0) if asset else 0
+        if not asset or asset.get("status") not in {"indexed", "no_text"}:
+            chunks_count = await asyncio.to_thread(rag_engine.get_document_chunk_count, existing_doc.name)
+            if chunks_count:
+                asset = document_asset_registry.record_file(
+                    existing_doc, status="indexed", chunks_count=chunks_count, kind="upload"
+                )
+            else:
+                chunks_count = await asyncio.to_thread(rag_engine.ingest_file, existing_doc)
+                asset = document_asset_registry.get_path(existing_doc)
         return {
             "filename": existing_doc.name,
             "existing_filename": existing_doc.name,
             "doc_type": existing_doc.suffix.lstrip(".").lower() or "txt",
-            "chunks_count": 0,
+            "asset_id": asset.get("asset_id") if asset else uploaded_sha256,
+            "ingest_status": asset.get("status") if asset else "legacy_unknown",
+            "chunks_count": chunks_count,
             "status": "duplicate",
             "duplicate": True,
             "message": f"该经卷与已有《{existing_doc.name}》内容完全一致，已跳过重复入库。",
         }
 
     # 3. 确认为新文件：原子落盘并解析切片入库
-    dest_path = UPLOAD_DIR / safe_name
+    dest_path = _unique_upload_path(safe_name)
     try:
         temp_path.replace(dest_path)
     except Exception:
@@ -1009,12 +1102,15 @@ async def upload_document(file: UploadFile = File(...)):
             dest_path.unlink(missing_ok=True)
         raise HTTPException(status_code=400, detail=f"文件解析入库失败 ({ext}): {e}")
 
+    asset = document_asset_registry.get_path(dest_path)
     return {
-        "filename": safe_name,
+        "filename": dest_path.name,
         "doc_type": ext.lstrip(".") or "txt",
         "chunks_count": chunks_count,
         "status": "ingested",
         "duplicate": False,
+        "asset_id": asset.get("asset_id") if asset else None,
+        "ingest_status": asset.get("status") if asset else ("indexed" if chunks_count else "no_text"),
     }
 
 
@@ -1025,11 +1121,15 @@ def list_documents():
     ignored_suffixes = {".json", ".tmp", ".bak", ".part", ".crdownload"}
     for f in UPLOAD_DIR.glob("*.*"):
         if f.is_file() and f.suffix.lower() not in ignored_suffixes and not f.name.startswith("."):
+            asset = document_asset_registry.get_path(f)
             docs.append({
                 "filename": f.name,
                 "size_bytes": f.stat().st_size,
                 "modified_at": f.stat().st_mtime,
-                "type": f.suffix.lstrip(".").lower()
+                "type": f.suffix.lstrip(".").lower(),
+                "asset_id": asset.get("asset_id") if asset else None,
+                "ingest_status": asset.get("status") if asset else "legacy_unknown",
+                "chunks_count": asset.get("chunks_count", 0) if asset else 0,
             })
     docs.sort(key=lambda x: x["modified_at"], reverse=True)
     synced_papers = rag_engine.list_online_synced_papers() if hasattr(rag_engine, "list_online_synced_papers") else []
@@ -1050,8 +1150,29 @@ async def list_synced_documents():
 _PYMUPDF_LOCK = threading.Lock()
 
 
+def _resolve_library_path(rel_path: str, must_exist: bool = True, allow_dir: bool = False) -> Path:
+    raw = (rel_path or "").strip().lstrip("/\\")
+    if not raw or ".." in Path(raw).parts:
+        raise HTTPException(status_code=400, detail="非法图书馆路径")
+    lib_root = LIBRARY_DIR.resolve()
+    target = (lib_root / raw).resolve()
+    try:
+        target.relative_to(lib_root)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="禁止越权访问图书馆外路径")
+    if must_exist:
+        if not target.exists():
+            raise HTTPException(status_code=404, detail=f"未找到图书馆文件: {raw}")
+        if not allow_dir and not target.is_file():
+            raise HTTPException(status_code=400, detail="目标不是有效文件")
+    return target
+
+
 def _resolve_upload_doc(filename: str) -> Path:
-    safe_name = Path(filename or "").name
+    raw = (filename or "").strip()
+    if raw.startswith("lib:"):
+        return _resolve_library_path(raw[4:], must_exist=True, allow_dir=False)
+    safe_name = Path(raw).name
     if not safe_name:
         raise HTTPException(status_code=400, detail="缺少文件名")
     doc_path = (UPLOAD_DIR / safe_name).resolve()
@@ -1060,34 +1181,105 @@ def _resolve_upload_doc(filename: str) -> Path:
     return doc_path
 
 
+@app.get("/api/documents/page-image")
+def document_page_image(filename: str, page: int):
+    """Serve a cached or freshly rendered PDF page for historical evidence cards."""
+    if page < 1:
+        raise HTTPException(status_code=400, detail="页码必须大于零")
+    doc_path = _resolve_upload_doc(filename)
+    if doc_path.suffix.lower() != ".pdf":
+        raise HTTPException(status_code=415, detail="仅支持 PDF 页面预览")
+    import fitz
+    doc_id = hashlib.sha1(doc_path.name.encode()).hexdigest()[:12]
+    image_path = STATIC_DIR / "extracted_images" / f"{doc_id}_p{page}.png"
+    if not image_path.exists():
+        try:
+            with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
+                if page > len(doc):
+                    raise HTTPException(status_code=404, detail="PDF 页码超出范围")
+                pix = doc[page - 1].get_pixmap(dpi=130)
+                image_path.parent.mkdir(parents=True, exist_ok=True)
+                pix.save(str(image_path))
+        except HTTPException:
+            raise
+        except Exception as exc:
+            logger.warning("Could not render PDF page preview: %s", exc)
+            raise HTTPException(status_code=422, detail="无法生成 PDF 页面预览") from exc
+    return FileResponse(image_path, media_type="image/png")
+
+
 @app.get("/api/reader/meta")
 def reader_doc_meta(filename: str):
     """获取文档阅读元数据：PDF 返回页数与目录大纲，Word/PPT/EPUB/MD 返回章节结构"""
     doc_path = _resolve_upload_doc(filename)
+    asset = document_asset_registry.get_path(doc_path)
+    asset_fields = {
+        "asset_id": asset.get("asset_id") if asset else None,
+        "ingest_status": asset.get("status") if asset else "legacy_unknown",
+        "chunks_count": asset.get("chunks_count", 0) if asset else 0,
+    }
     ext = doc_path.suffix.lower()
     if ext == ".pdf":
         import fitz
-        with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
-            toc = [
-                {"level": int(item[0]), "title": str(item[1]).strip(), "page": int(item[2])}
-                for item in (doc.get_toc(simple=True) or [])
-                if len(item) >= 3 and str(item[1]).strip()
-            ]
-            page_aspect = 1.414
-            if len(doc) > 0:
-                r0 = doc[0].rect
-                if r0.width > 0 and r0.height > 0:
-                    page_aspect = round(float(r0.height / r0.width), 4)
-            return {
-                "filename": doc_path.name,
-                "mode": "pdf",
-                "page_count": len(doc),
-                "page_aspect": page_aspect,
-                "toc": toc,
-                "size_bytes": doc_path.stat().st_size,
-            }
+        try:
+            with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
+                toc = [
+                    {"level": int(item[0]), "title": str(item[1]).strip(), "page": int(item[2])}
+                    for item in (doc.get_toc(simple=True) or [])
+                    if len(item) >= 3 and str(item[1]).strip()
+                ]
+                page_aspect = 1.414
+                if len(doc) > 0:
+                    r0 = doc[0].rect
+                    if r0.width > 0 and r0.height > 0:
+                        page_aspect = round(float(r0.height / r0.width), 4)
+                return {
+                    "filename": doc_path.name,
+                    "mode": "pdf",
+                    "page_count": len(doc),
+                    "page_aspect": page_aspect,
+                    "toc": toc,
+                    "size_bytes": doc_path.stat().st_size,
+                    **asset_fields,
+                }
+        except Exception as e:
+            raise HTTPException(status_code=422, detail=f"PDF 文件损坏或加密无法打开：{e}")
     from document_rag_engine import UniversalDocumentParser
-    chunks = UniversalDocumentParser.parse_file(doc_path)
+    try:
+        chunks = UniversalDocumentParser.parse_file(doc_path)
+    except Exception as e:
+        # 容错兜底：部分损坏的 .docx 仅内嵌图片损坏，尝试直接提取 word/document.xml 正文
+        if ext == ".docx":
+            try:
+                import zipfile
+                import xml.etree.ElementTree as ET
+                with zipfile.ZipFile(doc_path, "r") as zf:
+                    xml_bytes = zf.read("word/document.xml")
+                root = ET.fromstring(xml_bytes)
+                paras = []
+                for p_el in root.iter():
+                    if p_el.tag.endswith("}p"):
+                        txt = "".join(t.text for t in p_el.iter() if t.tag.endswith("}t") and t.text).strip()
+                        if txt:
+                            paras.append(txt)
+                if paras:
+                    full_text = "\n\n".join(paras)
+                    sections = [{
+                        "index": 1,
+                        "location_label": "正文（容错提取）",
+                        "text": full_text,
+                    }]
+                    return {
+                        "filename": doc_path.name,
+                        "mode": "sections",
+                        "section_count": 1,
+                        "sections": sections,
+                        "size_bytes": doc_path.stat().st_size,
+                        **asset_fields,
+                    }
+            except Exception:
+                pass
+        raise HTTPException(status_code=422, detail=f"该文件内部数据已损坏或格式不受支持 ({ext})：{e}")
     sections = [
         {
             "index": i + 1,
@@ -1103,6 +1295,7 @@ def reader_doc_meta(filename: str):
         "section_count": len(sections),
         "sections": sections,
         "size_bytes": doc_path.stat().st_size,
+        **asset_fields,
     }
 
 
@@ -1574,8 +1767,11 @@ async def delete_document(doc_name: str):
     target_file = UPLOAD_DIR / doc_name
     deleted_from_disk = False
     if target_file.exists():
+        asset = document_asset_registry.get_path(target_file)
         target_file.unlink(missing_ok=True)
         deleted_from_disk = True
+        if asset:
+            document_asset_registry.set_asset_status(asset["asset_id"], "removed", 0)
 
     return {
         "doc_name": doc_name,
@@ -2289,6 +2485,607 @@ async def favicon():
     if icon_path.exists():
         return FileResponse(icon_path, media_type="image/jpeg")
     return Response(content="", media_type="image/x-icon", status_code=204)
+
+
+# ==========================================
+# 5.5 藏书阁：零切片多学科图书馆接口 (浏览 / 检索 / 上传 / 下载 / 联动精读与主研)
+# ==========================================
+_LIBRARY_DEFAULT_EXTS = {".pdf", ".epub", ".docx", ".doc", ".pptx", ".ppt", ".txt", ".md", ".markdown", ".tex", ".djvu"}
+_LIBRARY_IGNORED_NAMES = {"library_schema.json", ".DS_Store", "Thumbs.db"}
+_LIBRARY_DEFAULT_SCHEMA_FILE = BASE_DIR / "library_schema_default.json"
+
+
+def _ensure_library_scaffold() -> Dict[str, Any]:
+    """首次启动或全新 clone 仓库时，自动在 library/ 下创建 9 大学科、40 个标准子书架与收件箱。"""
+    LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
+    schema_file = LIBRARY_DIR / "library_schema.json"
+    schema: Dict[str, Any] = {}
+    if schema_file.exists():
+        try:
+            schema = json.loads(schema_file.read_text(encoding="utf-8"))
+        except Exception as e:
+            logger.warning(f"读取 library_schema.json 失败，将使用默认模板重建: {e}")
+
+    if not schema and _LIBRARY_DEFAULT_SCHEMA_FILE.exists():
+        try:
+            schema = json.loads(_LIBRARY_DEFAULT_SCHEMA_FILE.read_text(encoding="utf-8"))
+            schema["root"] = str(LIBRARY_DIR)
+            schema_file.write_text(json.dumps(schema, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as e:
+            logger.warning(f"加载默认图书馆模板失败: {e}")
+
+    if not schema:
+        schema = {
+            "version": "1.0",
+            "root": str(LIBRARY_DIR),
+            "supported_extensions": sorted(_LIBRARY_DEFAULT_EXTS),
+            "inbox": "_00_待分拣收件箱",
+            "disciplines": [],
+        }
+
+    inbox_name = schema.get("inbox", "_00_待分拣收件箱")
+    (LIBRARY_DIR / inbox_name).mkdir(parents=True, exist_ok=True)
+    for disc in schema.get("disciplines", []):
+        dfolder = disc.get("folder", "")
+        if not dfolder:
+            continue
+        dpath = LIBRARY_DIR / dfolder
+        dpath.mkdir(parents=True, exist_ok=True)
+        for sh in disc.get("shelves", []):
+            sfolder = sh.get("folder", "")
+            if sfolder:
+                (dpath / sfolder).mkdir(parents=True, exist_ok=True)
+    return schema
+
+
+def _load_library_schema() -> Dict[str, Any]:
+    return _ensure_library_scaffold()
+
+
+# 启动时自动初始化藏书阁目录骨架，确保任何新用户开箱即用
+_ensure_library_scaffold()
+
+
+def _iter_library_files(base_dir: Path, allowed_exts: set) -> List[Path]:
+    if not base_dir.exists() or not base_dir.is_dir():
+        return []
+    out: List[Path] = []
+    for p in base_dir.rglob("*"):
+        if not p.is_file():
+            continue
+        if p.name.startswith(".") or p.name in _LIBRARY_IGNORED_NAMES:
+            continue
+        if p.suffix.lower() in allowed_exts:
+            out.append(p)
+    return out
+
+
+def _parse_book_title_author(filename: str) -> tuple[str, str]:
+    stem = Path(filename).stem
+    if " - " in stem:
+        parts = stem.rsplit(" - ", 1)
+        return parts[0].strip(), parts[1].strip()
+    return stem.strip(), ""
+
+
+def _library_book_matches_uploaded_asset(
+    book_path: Path,
+    uploaded_by_name: Dict[str, List[Path]],
+    uploaded_inodes: set[tuple[int, int]],
+    hash_cache: Dict[tuple[str, int, int], str],
+) -> bool:
+    """通过硬链接身份或同名文件 SHA-256 确认图书馆藏书已进入主研书阁。"""
+    try:
+        book_stat = book_path.stat()
+        if (book_stat.st_dev, book_stat.st_ino) in uploaded_inodes:
+            return True
+        candidates = [
+            path for path in uploaded_by_name.get(book_path.name, [])
+            if path.stat().st_size == book_stat.st_size
+        ]
+        if not candidates:
+            return False
+
+        def cached_sha256(path: Path) -> str:
+            stat = path.stat()
+            key = (str(path), stat.st_size, stat.st_mtime_ns)
+            if key not in hash_cache:
+                hash_cache[key] = _compute_file_sha256(path)
+            return hash_cache[key]
+
+        book_hash = cached_sha256(book_path)
+        return any(cached_sha256(path) == book_hash for path in candidates)
+    except OSError as exc:
+        logger.warning("检查图书馆入库状态失败 (%s): %s", book_path, exc)
+        return False
+
+
+@app.get("/api/library/tree")
+def get_library_tree():
+    """扫描图书馆完整多级目录树及实时藏书计数（零切片）"""
+    schema = _load_library_schema()
+    allowed_exts = {e.lower() for e in schema.get("supported_extensions", _LIBRARY_DEFAULT_EXTS)}
+    inbox_name = schema.get("inbox", "_00_待分拣收件箱")
+    inbox_dir = LIBRARY_DIR / inbox_name
+    inbox_count = len(_iter_library_files(inbox_dir, allowed_exts))
+
+    def build_dir_node(path: Path, rel_dir: str, name_zh: str) -> Dict[str, Any]:
+        """递归构建实体目录节点；书目数包含该目录及其全部后代。"""
+        children = []
+        direct_count = 0
+        if path.exists() and path.is_dir():
+            child_dirs = []
+            for child in path.iterdir():
+                if child.name.startswith(".") or child.is_symlink():
+                    continue
+                if child.is_dir():
+                    child_dirs.append(child)
+                elif child.is_file() and child.name not in _LIBRARY_IGNORED_NAMES and child.suffix.lower() in allowed_exts:
+                    direct_count += 1
+            child_dirs.sort(key=lambda child: child.name.casefold())
+            for child in child_dirs:
+                child_rel = f"{rel_dir}/{child.name}" if rel_dir else child.name
+                children.append(build_dir_node(child, child_rel, child.name))
+        return {
+            "folder": path.name,
+            "rel_dir": rel_dir,
+            "name_zh": name_zh,
+            "count": direct_count + sum(child["count"] for child in children),
+            "children": children,
+        }
+
+    disciplines_out = []
+    total_books = inbox_count
+
+    for disc in schema.get("disciplines", []):
+        dfolder = disc.get("folder", "")
+        dpath = LIBRARY_DIR / dfolder
+        shelf_labels = {}
+        shelf_metadata = {}
+        for sh in disc.get("shelves", []):
+            sfolder = sh.get("folder", "")
+            if sfolder:
+                shelf_labels[sfolder] = sh.get("name_zh", sfolder)
+                shelf_metadata[sfolder] = {"arxiv_group": sh.get("arxiv_group")}
+
+        disc_node = build_dir_node(dpath, dfolder, disc.get("name_zh", dfolder))
+        # Keep the legacy `shelves` field for any existing clients while exposing
+        # recursive `children` for the library tree UI.
+        disc_node.update({
+            "id": disc.get("id", dfolder),
+            "name_en": disc.get("name_en", ""),
+            "icon": disc.get("icon", "📚"),
+        })
+        for child in disc_node["children"]:
+            child["name_zh"] = shelf_labels.get(child["folder"], child["name_zh"])
+            child.update(shelf_metadata.get(child["folder"], {}))
+        disc_node["shelves"] = disc_node["children"]
+        disc_count = disc_node["count"]
+        total_books += disc_count
+        disciplines_out.append(disc_node)
+
+    return {
+        "root": str(LIBRARY_DIR),
+        "total_books": total_books,
+        "inbox": {
+            "folder": inbox_name,
+            "rel_dir": inbox_name,
+            "name_zh": "待分拣收件箱",
+            "count": inbox_count,
+        },
+        "disciplines": disciplines_out,
+    }
+
+
+@app.get("/api/library/books")
+def list_library_books(
+    rel_dir: str = "",
+    q: str = "",
+    ext: str = "all",
+    sort: str = "name",
+    page: int = 1,
+    page_size: int = 40,
+):
+    """按学科/书架/关键词分页列出图书馆藏书（纯元数据，零切片）"""
+    schema = _load_library_schema()
+    allowed_exts = {e.lower() for e in schema.get("supported_extensions", _LIBRARY_DEFAULT_EXTS)}
+
+    if rel_dir and rel_dir != "ALL":
+        scan_root = _resolve_library_path(rel_dir, must_exist=False, allow_dir=True)
+    else:
+        scan_root = LIBRARY_DIR
+
+    files = _iter_library_files(scan_root, allowed_exts)
+    q_norm = (q or "").strip().lower()
+    ext_norm = (ext or "all").strip().lower()
+    lib_root = LIBRARY_DIR.resolve()
+
+    # 硬链接 inode 可直接识别；复制文件则按同名同大小候选再用 SHA-256 防止重名误报。
+    uploaded_by_name: Dict[str, List[Path]] = {}
+    uploaded_inodes: set[tuple[int, int]] = set()
+    if UPLOAD_DIR.exists():
+        for uploaded_file in UPLOAD_DIR.iterdir():
+            if uploaded_file.is_file() and not uploaded_file.name.startswith("."):
+                uploaded_by_name.setdefault(uploaded_file.name, []).append(uploaded_file)
+                try:
+                    uploaded_stat = uploaded_file.stat()
+                    uploaded_inodes.add((uploaded_stat.st_dev, uploaded_stat.st_ino))
+                except OSError:
+                    continue
+    hash_cache: Dict[tuple[str, int, int], str] = {}
+    registered_assets = document_asset_registry.get_paths(files)
+
+    items = []
+    for f in files:
+        fext = f.suffix.lstrip(".").lower()
+        if ext_norm != "all":
+            if ext_norm == "office":
+                if fext not in {"doc", "docx", "ppt", "pptx"}:
+                    continue
+            elif ext_norm == "text":
+                if fext not in {"epub", "txt", "md", "markdown", "tex"}:
+                    continue
+            elif fext != ext_norm:
+                continue
+
+        rel_p = f.resolve().relative_to(lib_root).as_posix()
+        title, author = _parse_book_title_author(f.name)
+        if q_norm:
+            hay = f"{title} {author} {rel_p}".lower()
+            if q_norm not in hay:
+                continue
+
+        parts = rel_p.split("/")
+        disc_folder = parts[0] if len(parts) >= 1 else ""
+        shelf_folder = parts[1] if len(parts) >= 3 else (parts[0] if len(parts) == 2 else "")
+        subpath = "/".join(parts[2:-1]) if len(parts) > 3 else ""
+        st = f.stat()
+        asset = registered_assets.get(str(f.resolve()))
+        is_ingested = (
+            asset.get("status") == "indexed"
+            if asset
+            else _library_book_matches_uploaded_asset(f, uploaded_by_name, uploaded_inodes, hash_cache)
+        )
+        items.append({
+            "rel_path": rel_p,
+            "reader_key": f"lib:{rel_p}",
+            "filename": f.name,
+            "title": title,
+            "author": author,
+            "ext": fext,
+            "size_bytes": st.st_size,
+            "modified_at": st.st_mtime,
+            "discipline": disc_folder,
+            "shelf": shelf_folder,
+            "subpath": subpath,
+            "ingested": is_ingested,
+            "asset_id": asset.get("asset_id") if asset else None,
+            "ingest_status": asset.get("status") if asset else ("legacy_indexed" if is_ingested else "unindexed"),
+            "chunks_count": asset.get("chunks_count", 0) if asset else 0,
+        })
+
+    if sort == "size":
+        items.sort(key=lambda x: x["size_bytes"], reverse=True)
+    elif sort == "mtime":
+        items.sort(key=lambda x: x["modified_at"], reverse=True)
+    else:
+        items.sort(key=lambda x: (x["title"].lower(), x["filename"].lower()))
+
+    total = len(items)
+    page = max(1, int(page or 1))
+    page_size = max(10, min(200, int(page_size or 40)))
+    start = (page - 1) * page_size
+    sliced = items[start : start + page_size]
+
+    return {
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": max(1, (total + page_size - 1) // page_size),
+        "books": sliced,
+    }
+
+
+@app.post("/api/library/upload")
+async def upload_library_book(
+    file: UploadFile = File(...),
+    target_dir: str = Form("_00_待分拣收件箱"),
+):
+    """直接上传书籍/资料到 0815/library/ 指定学科或子书架（零切片，内置 SHA-256 防重）"""
+    safe_name = Path(file.filename or "untitled").name
+    if not safe_name:
+        raise HTTPException(status_code=400, detail="缺少文件名")
+    ext = Path(safe_name).suffix.lower()
+
+    dest_dir = _resolve_library_path(target_dir or "_00_待分拣收件箱", must_exist=False, allow_dir=True)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    temp_path = dest_dir / f".tmp_lib_upload_{uuid.uuid4().hex}{ext}"
+    hasher = hashlib.sha256()
+    uploaded_size = 0
+    try:
+        with open(temp_path, "wb") as out_f:
+            while True:
+                buf = await file.read(1024 * 1024)
+                if not buf:
+                    break
+                out_f.write(buf)
+                hasher.update(buf)
+                uploaded_size += len(buf)
+    except Exception as e:
+        temp_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=500, detail=f"文件写入失败: {e}")
+
+    uploaded_sha256 = hasher.hexdigest()
+
+    # 同书架内 SHA-256 秒级防重
+    for existing in dest_dir.iterdir():
+        if existing == temp_path or not existing.is_file() or existing.name.startswith("."):
+            continue
+        try:
+            if existing.stat().st_size == uploaded_size and _compute_file_sha256(existing) == uploaded_sha256:
+                temp_path.unlink(missing_ok=True)
+                rel_existing = existing.resolve().relative_to(LIBRARY_DIR.resolve()).as_posix()
+                return {
+                    "status": "duplicate",
+                    "duplicate": True,
+                    "filename": existing.name,
+                    "rel_path": rel_existing,
+                    "reader_key": f"lib:{rel_existing}",
+                    "message": f"该书架已存在完全相同的《{existing.name}》，已跳过重复上传。",
+                }
+        except OSError:
+            continue
+
+    dest_path = dest_dir / safe_name
+    if dest_path.exists():
+        stem, suf = Path(safe_name).stem, Path(safe_name).suffix
+        idx = 2
+        while (dest_dir / f"{stem} ({idx}){suf}").exists():
+            idx += 1
+        dest_path = dest_dir / f"{stem} ({idx}){suf}"
+
+    try:
+        temp_path.replace(dest_path)
+    except Exception:
+        shutil.move(str(temp_path), str(dest_path))
+
+    rel_saved = dest_path.resolve().relative_to(LIBRARY_DIR.resolve()).as_posix()
+    return {
+        "status": "uploaded",
+        "duplicate": False,
+        "filename": dest_path.name,
+        "rel_path": rel_saved,
+        "reader_key": f"lib:{rel_saved}",
+        "size_bytes": uploaded_size,
+        "message": f"已存入藏书阁：{dest_path.name}",
+    }
+
+
+@app.get("/api/library/download")
+def download_library_book(rel_path: str):
+    """下载藏书阁中的原文件（完整支持中文文件名）"""
+    doc_path = _resolve_library_path(rel_path, must_exist=True, allow_dir=False)
+    quoted = urllib.parse.quote(doc_path.name)
+    headers = {
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quoted}",
+    }
+    return FileResponse(path=str(doc_path), filename=doc_path.name, headers=headers)
+
+
+@app.get("/api/library/cover")
+def get_library_book_cover(rel_path: str):
+    """按需渲染并缓存 PDF 首页封面缩略图（~260px JPEG，首次渲染后永久毫秒级命中缓存）"""
+    doc_path = _resolve_library_path(rel_path, must_exist=True, allow_dir=False)
+    if doc_path.suffix.lower() != ".pdf":
+        return Response(status_code=204)
+
+    cache_dir = LIBRARY_DIR / ".cover_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    st = doc_path.stat()
+    cache_key = hashlib.sha1(f"{rel_path}|{st.st_size}|{int(st.st_mtime)}".encode("utf-8")).hexdigest()
+    cache_file = cache_dir / f"{cache_key}.jpg"
+
+    if not cache_file.exists():
+        import fitz
+        try:
+            fitz.TOOLS.mupdf_display_errors(False)
+        except Exception:
+            pass
+        try:
+            with _PYMUPDF_LOCK, fitz.open(str(doc_path)) as doc:
+                if len(doc) == 0:
+                    return Response(status_code=204)
+                pg = doc[0]
+                rect = pg.rect
+                zoom = min(1.2, max(0.25, 260.0 / max(1.0, float(rect.width))))
+                pix = pg.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+                cache_file.write_bytes(pix.tobytes("jpeg", jpg_quality=82))
+        except Exception:
+            return Response(status_code=204)
+
+    return FileResponse(
+        path=str(cache_file),
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+class LibraryOpenWorkspaceRequest(BaseModel):
+    rel_path: str
+
+
+class LibraryImportFolderRequest(BaseModel):
+    source_dir: str
+    target_dir: str = "_00_待分拣收件箱"
+    mode: str = "copy"  # "copy" | "move"
+
+
+@app.post("/api/library/import_folder")
+async def import_library_folder(req: LibraryImportFolderRequest):
+    """普通用户一键导入本地文件夹到指定书架：支持复制导入 (copy) 或剪切移入 (move)，内置 SHA-256 防重。"""
+    src_raw = (req.source_dir or "").strip()
+    if not src_raw:
+        raise HTTPException(status_code=400, detail="请填写要导入的本地文件夹路径")
+    src_dir = Path(src_raw).expanduser().resolve()
+    if not src_dir.exists() or not src_dir.is_dir():
+        raise HTTPException(status_code=404, detail=f"未找到文件夹: {src_dir}")
+
+    mode = (req.mode or "copy").strip().lower()
+    if mode not in {"copy", "move"}:
+        raise HTTPException(status_code=400, detail="mode 仅支持 copy（复制）或 move（剪切）")
+
+    dest_dir = _resolve_library_path(req.target_dir or "_00_待分拣收件箱", must_exist=False, allow_dir=True)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    lib_root = LIBRARY_DIR.resolve()
+    if src_dir == dest_dir or lib_root in src_dir.parents or src_dir == lib_root:
+        raise HTTPException(status_code=400, detail="源文件夹不能位于藏书阁内部，请选择外部书库路径")
+
+    schema = _load_library_schema()
+    allowed_exts = {e.lower() for e in schema.get("supported_extensions", _LIBRARY_DEFAULT_EXTS)}
+
+    def _run_import() -> Dict[str, Any]:
+        # 预建立目标书架现有文件的 (size -> set(sha256)) 索引用于秒级防重
+        existing_by_size: Dict[int, set] = {}
+        for f in dest_dir.rglob("*"):
+            if f.is_file() and not f.name.startswith("."):
+                try:
+                    existing_by_size.setdefault(f.stat().st_size, set())
+                except OSError:
+                    pass
+
+        imported = 0
+        skipped_dup = 0
+        errors = 0
+
+        for src_file in sorted(src_dir.rglob("*")):
+            if not src_file.is_file() or src_file.name.startswith("."):
+                continue
+            if src_file.suffix.lower() not in allowed_exts:
+                continue
+            try:
+                sz = src_file.stat().st_size
+                if sz == 0:
+                    continue
+                is_dup = False
+                if sz in existing_by_size:
+                    if not existing_by_size[sz]:
+                        for ef in dest_dir.rglob("*"):
+                            if ef.is_file() and not ef.name.startswith(".") and ef.stat().st_size == sz:
+                                existing_by_size[sz].add(_compute_file_sha256(ef))
+                    f_hash = _compute_file_sha256(src_file)
+                    if f_hash in existing_by_size[sz]:
+                        is_dup = True
+                    else:
+                        existing_by_size[sz].add(f_hash)
+                else:
+                    existing_by_size[sz] = {_compute_file_sha256(src_file)}
+
+                if is_dup:
+                    skipped_dup += 1
+                    continue
+
+                dst_path = dest_dir / src_file.name
+                if dst_path.exists():
+                    stem, suf = src_file.stem, src_file.suffix
+                    idx = 2
+                    while (dest_dir / f"{stem} ({idx}){suf}").exists():
+                        idx += 1
+                    dst_path = dest_dir / f"{stem} ({idx}){suf}"
+
+                if mode == "move":
+                    shutil.move(str(src_file), str(dst_path))
+                else:
+                    shutil.copy2(str(src_file), str(dst_path))
+                imported += 1
+            except Exception:
+                errors += 1
+
+        action_zh = "剪切移入" if mode == "move" else "复制导入"
+        return {
+            "status": "ok",
+            "mode": mode,
+            "imported": imported,
+            "skipped_dup": skipped_dup,
+            "errors": errors,
+            "message": f"已完成{action_zh}：新增 {imported} 册，跳过重复 {skipped_dup} 册" + (f"，失败 {errors} 册" if errors else "") + "。",
+        }
+
+    return await asyncio.to_thread(_run_import)
+
+
+@app.post("/api/library/open_in_workspace")
+@_serialize_document_pipeline
+async def open_library_book_in_workspace(req: LibraryOpenWorkspaceRequest):
+    """将藏书阁书籍按需纳入主研讨书阁（硬链接省空间 + SHA-256 秒级防重 + 向量切片入库）"""
+    src_path = _resolve_library_path(req.rel_path, must_exist=True, allow_dir=False)
+    file_size = src_path.stat().st_size
+    file_sha256 = await asyncio.to_thread(_compute_file_sha256, src_path)
+
+    existing_doc = await asyncio.to_thread(_find_duplicate_upload, src_path, file_size, file_sha256)
+    if existing_doc is not None:
+        asset = document_asset_registry.get_path(existing_doc)
+        chunks_count = int(asset.get("chunks_count") or 0) if asset else 0
+        if not asset or asset.get("status") not in {"indexed", "no_text"}:
+            chunks_count = await asyncio.to_thread(rag_engine.get_document_chunk_count, existing_doc.name)
+            if chunks_count:
+                asset = document_asset_registry.record_file(
+                    existing_doc, status="indexed", chunks_count=chunks_count, kind="upload"
+                )
+            else:
+                chunks_count = await asyncio.to_thread(rag_engine.ingest_file, existing_doc)
+                asset = document_asset_registry.get_path(existing_doc)
+        if asset and asset.get("asset_id"):
+            try:
+                document_asset_registry.attach_location(src_path, asset["asset_id"], kind="library")
+            except Exception as e:
+                logger.warning("登记图书馆文献位置失败 (%s): %s", src_path, e)
+        ingest_status = asset.get("status") if asset else ("indexed" if chunks_count else "no_text")
+        return {
+            "status": "duplicate",
+            "duplicate": True,
+            "filename": existing_doc.name,
+            "asset_id": asset.get("asset_id") if asset else file_sha256,
+            "ingest_status": ingest_status,
+            "chunks_count": chunks_count,
+            "message": f"《{existing_doc.name}》已在主研书阁中，当前有 {chunks_count} 个文字切片。",
+        }
+
+    dest_path = _unique_upload_path(src_path.name)
+
+    try:
+        os.link(src_path, dest_path)
+    except OSError:
+        shutil.copy2(str(src_path), str(dest_path))
+
+    try:
+        chunks_count = await asyncio.to_thread(rag_engine.ingest_file, dest_path)
+    except Exception as e:
+        if dest_path.exists():
+            dest_path.unlink(missing_ok=True)
+        raise HTTPException(status_code=400, detail=f"入库切片失败: {e}")
+
+    asset = document_asset_registry.get_path(dest_path)
+    if asset:
+        try:
+            document_asset_registry.attach_location(src_path, asset["asset_id"], kind="library")
+        except Exception as e:
+            logger.warning("登记图书馆文献位置失败 (%s): %s", src_path, e)
+
+    if chunks_count == 0:
+        msg = f"《{dest_path.name}》已加入书阁（纯扫描件无文字层，0 文字切片；可在精读页使用「框选问 AI」多模态伴读）。"
+    else:
+        msg = f"《{dest_path.name}》已完成入库切片（共 {chunks_count} 块），可直接 AI 提问与研讨。"
+
+    return {
+        "status": "ingested",
+        "duplicate": False,
+        "filename": dest_path.name,
+        "asset_id": asset.get("asset_id") if asset else file_sha256,
+        "ingest_status": asset.get("status") if asset else ("indexed" if chunks_count else "no_text"),
+        "chunks_count": chunks_count,
+        "message": msg,
+    }
 
 
 # ==========================================

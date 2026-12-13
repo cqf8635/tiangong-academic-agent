@@ -17,6 +17,7 @@ import json
 import os
 import re
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 import uuid
@@ -33,6 +34,7 @@ from pydantic import BaseModel, Field
 from sentence_transformers import CrossEncoder, SentenceTransformer
 
 from config_utils import get_default_llm_model, get_llm_timeout, resolve_model_path
+from document_asset_registry import document_asset_registry
 from prompts import build_ontology_prompt, build_vlm_transcription_prompt
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -103,6 +105,22 @@ class UniversalDocumentParser:
         text = re.sub(r"[ \t]*\n[ \t]*", "\n", text)
         text = re.sub(r"\n{3,}", "\n\n", text)
         return text.strip()
+
+    @staticmethod
+    def _is_navigation_page(text: str) -> bool:
+        """识别目录/章节索引页，避免把页码串当作正文证据。"""
+        raw = str(text or '').strip()
+        if not raw:
+            return False
+        lines = [re.sub(r'\s+', ' ', line).strip() for line in raw.splitlines() if line.strip()]
+        if len(lines) < 4:
+            return False
+        head = ' '.join(lines[:3]).casefold()
+        if re.search(r'\b(table\s+of\s+contents|contents|list\s+of\s+(figures|tables))\b|目录|目次|章节索引', head):
+            return True
+        dotted_entries = sum(bool(re.search(r'(?:\.{2,}|·{2,}|…{2,})\s*\d+\s*$', line)) for line in lines)
+        numeric_lines = sum(bool(re.fullmatch(r'(?:\d+(?:\.\d+)*|[ivxlcdm]+)', line, re.I)) for line in lines)
+        return dotted_entries >= 3 or numeric_lines >= max(4, len(lines) // 3)
 
     @classmethod
     def _extract_page_vlm(cls, image_path: Path, doc_id: str, page_num: int) -> str:
@@ -347,6 +365,9 @@ class UniversalDocumentParser:
             if not raw_text and page_num in vlm_results:
                 raw_text = vlm_results[page_num]
                 is_vlm_extracted = True
+
+            if cls._is_navigation_page(raw_text):
+                continue
 
             if not raw_text:
                 # 兜底：纯空白图或未识别出的扫描页
@@ -791,6 +812,7 @@ class UniversalDocumentRAGEngine:
         self._reranker = None
         self._reranker_initialized = False
         self._model_lock = threading.Lock()
+        self._ingest_lock = threading.RLock()
 
         # 默认按需懒加载 BGE-M3 与 BGE-Reranker，避免 16GB 内存环境下与其他软件共存时启动瞬间 OOM。
         # 如在内存充裕机器上需要启动预热，可在 .env 设置 PAPER_LAZY_LOAD_MODELS=0。
@@ -886,6 +908,11 @@ class UniversalDocumentRAGEngine:
         self._reranker_initialized = True
 
     def ingest_file(self, file_path: str | Path) -> int:
+        """串行执行本地向量入库，避免同一进程内并发切片写入造成模型峰值和 ID 冲突。"""
+        with self._ingest_lock:
+            return self._ingest_file_locked(file_path)
+
+    def _ingest_file_locked(self, file_path: str | Path) -> int:
         """解析任意格式文件并存入本地向量知识库 (通过大模型自动注入开放式学科本体元数据)"""
         path = Path(file_path)
         if not path.exists():
@@ -896,6 +923,10 @@ class UniversalDocumentRAGEngine:
 
         if not chunks:
             print(f"[警告] 文件未解析出有效文本: {path.name}")
+            try:
+                document_asset_registry.record_file(path, status="no_text", chunks_count=0)
+            except Exception as e:
+                print(f"⚠️ [AssetRegistry] 无文本资产状态登记失败: {e}")
             return 0
 
         # 大模型世界知识智能提取多级学术本体 (0 关键词硬编码)
@@ -938,8 +969,22 @@ class UniversalDocumentRAGEngine:
             metadatas=metadatas,
         )
 
+        try:
+            document_asset_registry.record_file(path, status="indexed", chunks_count=len(chunks))
+        except Exception as e:
+            print(f"⚠️ [AssetRegistry] 已入库文献状态登记失败: {e}")
+
         print(f"✅ [Ingest] 成功入库: {path.name} ({len(chunks)} 个切片已就绪，已关联学科标签)")
         return len(chunks)
+
+    def get_document_chunk_count(self, doc_name: str) -> int:
+        """返回指定文献名当前存在的向量切片数，用于兼容登记前的旧文档。"""
+        try:
+            result = self.collection.get(where={"doc_name": doc_name}, include=[])
+            return len(result.get("ids") or [])
+        except Exception as e:
+            print(f"⚠️ [RAGEngine] 查询文献切片状态失败 ({doc_name}): {e}")
+            return 0
 
     def ingest_online_evidence(
         self,
@@ -1274,7 +1319,11 @@ class UniversalDocumentRAGEngine:
 
         # 按重排分数从高到低排序，严格执行相关性硬截断 (低于 0.35 分一律丢弃，坚决杜绝把无关学科硬凑为证据)
         ranked_items.sort(key=lambda x: x["score"], reverse=True)
-        valid_items = [it for it in ranked_items if it["score"] >= 0.35]
+        valid_items = [
+            it for it in ranked_items
+            if it["score"] >= 0.35
+            and not UniversalDocumentParser._is_navigation_page(it.get("text", ""))
+        ]
         return valid_items[:top_k]
 
     def delete_document(self, doc_name: str) -> bool:
@@ -1310,6 +1359,93 @@ class UniversalDocumentRAGEngine:
 
         return success
 
+    @staticmethod
+    def _clean_mindmap_heading(value: str) -> str:
+        """清除 PDF 书签中的控制字符，并将断行/多空格规整为单行标题。"""
+        text = re.sub(r"[\r\n\t]+", " ", str(value or ""))
+        text = "".join(ch for ch in text if unicodedata.category(ch) != "Cc")
+        return re.sub(r"\s+", " ", text).strip()
+
+    @staticmethod
+    def _infer_mindmap_heading_depth(title: str) -> int:
+        """从常见中英文编号判断标题层级；无法判断时返回章节层。"""
+        text = title.strip()
+        if re.match(r"^第[一二三四五六七八九十百零\d]+章.*(?:提纲|纲要)$", text):
+            return 2
+        if re.match(r"^(?:第[一二三四五六七八九十百零\d]+章|附录|appendix\b|chapter\s+\w+|part\s+\w+)", text, re.IGNORECASE):
+            return 1
+        numbered = re.match(r"^(\d+(?:\.\d+)+)(?:\s|[：:、.)）]|$)", text)
+        if numbered:
+            return min(numbered.group(1).count(".") + 1, 3)
+        if re.match(r"^(第[一二三四五六七八九十百零\d]+节|section\s+\w+|[（(][一二三四五六七八九十]+[）)])", text, re.IGNORECASE):
+            return 2
+        if re.match(r"^(?:[A-Z][.．、)]|[A-Z][ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]+[：:.．、)]|[（(][a-z][）)])\s*\S", text):
+            return 2
+        if re.match(r"^(阅读指南|目录|提纲|纲要)(?:\s|$|[：:])", text):
+            return 2
+        return 1
+
+    @classmethod
+    def _extract_pdf_body_headings(cls, pdf_doc) -> list[tuple[int, str, int]]:
+        """补充识别未写入 PDF 书签的正文标题，尤其是论文常见的“标题.—正文”格式。"""
+        candidates = []
+        seen = set()
+        section_names = (
+            r"abstract|introduction|background|related\s+work|preliminaries|"
+            r"methods?|materials\s+and\s+methods|experimental(?:\s+\w+){0,4}|"
+            r"results?|discussion|conclusions?|acknowledg(?:e)?ments?|"
+            r"data\s+availability|references|supplementary\s+materials?"
+        )
+        # 期刊论文常用“Introduction—正文”或“Synthesis and crystal structure.—正文”。
+        # 对已知章节名允许无句点分隔；自由标题必须显式以句点结束后再接破折号。
+        # 若对任意大写开头短语都接受破折号，会把正文里的 Ti–F、Luttinger–Tisza
+        # 等连字符术语误识别成标题。
+        named_inline_heading = re.compile(
+            rf"^\s*(({section_names}))\s*[.．]?\s*[—–]\s*(?=[A-Z(])",
+            re.IGNORECASE,
+        )
+        explicit_inline_heading = re.compile(
+            r"^\s*((?:[A-Z][A-Za-z0-9&(),:/'’– -]{2,58}?)\s*[.．])"
+            r"\s*[—–]\s*(?=[A-Z(])"
+        )
+        numbered_heading = re.compile(
+            r"^\s*(\d+(?:\.\d+)*[.)]?\s+[A-Z][^.!?。！？]{2,65}?)(?:\s{2,}|[.．]?[—–])"
+        )
+        plain_heading = re.compile(
+            rf"^\s*(({section_names}))\s*[.．:：]?\s*$", re.IGNORECASE
+        )
+
+        for page_idx in range(len(pdf_doc)):
+            page_text = pdf_doc[page_idx].get_text("text")
+            for raw_line in page_text.splitlines():
+                line = cls._clean_mindmap_heading(raw_line)
+                if not line:
+                    continue
+
+                title = ""
+                match = named_inline_heading.match(line)
+                if match:
+                    title = cls._clean_mindmap_heading(match.group(1).rstrip(" .．—–-"))
+                else:
+                    match = explicit_inline_heading.match(line)
+                    if match:
+                        title = cls._clean_mindmap_heading(match.group(1).rstrip(" .．—–-"))
+                    else:
+                        match = numbered_heading.match(line)
+                    if not title and match:
+                        title = cls._clean_mindmap_heading(match.group(1))
+                    elif not title and plain_heading.match(line):
+                        title = line
+
+                if not title or len(title) > 72:
+                    continue
+                normalized = re.sub(r"\W+", " ", title.casefold()).strip()
+                if not normalized or normalized in seen:
+                    continue
+                seen.add(normalized)
+                candidates.append((cls._infer_mindmap_heading_depth(title), title, page_idx + 1))
+        return candidates
+
     def get_document_mindmap(self, doc_name: str) -> str:
         """获取指定文档的完整深层细分思维导图 (支持 PDF 原生多级目录 / Word / PPT 章节提取)"""
         uploads_dir = UPLOADS_DIR
@@ -1338,19 +1474,65 @@ class UniversalDocumentRAGEngine:
                 doc = pymupdf.open(str(target_file))
                 toc = doc.get_toc()
                 if toc and len(toc) >= 3:
-                    for lvl, title, page in toc:
-                        prefix = "#" * min(lvl + 1, 5)
-                        clean_t = title.strip().replace("\n", " ")
-                        lines.append(f"{prefix} {clean_t}")
-                        lines.append(f"- 📍 考据定位: 第 {page} 页")
+                    entries = []
+                    for item in toc:
+                        if len(item) < 3:
+                            continue
+                        lvl, title, page = item[:3]
+                        clean_t = self._clean_mindmap_heading(title)
+                        if not clean_t:
+                            continue
+                        try:
+                            page_num = int(page)
+                        except (TypeError, ValueError):
+                            page_num = 0
+                        try:
+                            raw_level = max(1, int(lvl))
+                        except (TypeError, ValueError):
+                            raw_level = 1
+                        entries.append((raw_level, clean_t, page_num))
+
+                    if entries:
+                        # PDF 书签常常只有摘要、致谢和参考文献；扫描正文补齐缺失的章节标题。
+                        toc_base_level = min(entry[0] for entry in entries)
+                        entries.extend(
+                            (max(toc_base_level + 1, toc_base_level + depth), title, page_num)
+                            for depth, title, page_num in self._extract_pdf_body_headings(doc)
+                        )
+                        entries.sort(key=lambda entry: (entry[2] or 10**9, entry[0]))
+                        raw_levels = [entry[0] for entry in entries]
+                        if len(set(raw_levels)) == 1:
+                            inferred = [self._infer_mindmap_heading_depth(entry[1]) for entry in entries]
+                            depths = inferred if len(set(inferred)) > 1 else [1] * len(entries)
+                        else:
+                            # Compress missing or unusually large PDF outline levels, preserving order.
+                            level_map = {level: idx + 1 for idx, level in enumerate(sorted(set(raw_levels)))}
+                            depths = [level_map[level] for level in raw_levels]
+
+                        seen_entries = set()
+                        for (_, clean_t, page_num), depth in zip(entries, depths):
+                            marker = re.sub(r"\W+", " ", clean_t.casefold()).strip()
+                            if marker in seen_entries:
+                                continue
+                            seen_entries.add(marker)
+                            prefix = "#" * min(depth + 1, 5)
+                            lines.append(f"{prefix} {clean_t}")
+                            if page_num > 0:
+                                lines.append(f"- 📍 考据定位: 第 {page_num} 页")
                     return "\n".join(lines)
                 else:
                     # 无原生大纲，扫描文本中的章节和小节
                     lines.append("## 📖 核心章节与专题提炼")
+                    seen_headings = set()
+                    previous_depth = 1
+                    for depth, title, page_num in self._extract_pdf_body_headings(doc):
+                        seen_headings.add(re.sub(r"\W+", " ", title.casefold()).strip())
+                        lines.append(f"{'#' * min(depth + 2, 5)} {title}")
+                        lines.append(f"- 📍 考据定位: 第 {page_num} 页")
                     for page_idx in range(len(doc)):
                         page_text = doc[page_idx].get_text("text")
                         for line in page_text.split("\n"):
-                            line = line.strip()
+                            line = self._clean_mindmap_heading(line)
                             # 匹配中英文学术论文核心标题 (如 1 Introduction, II. Method, 第X章 等)
                             is_heading = (
                                 re.match(r"^(第[一二三四五六七八九十\d]+[章节部分问]|问题\s*\d+|\d+(\.\d+)*\s+[^\d]|[\d一二三四]、|(?:[IVXLCDM]+|[A-Z])[\.\s]+[A-Za-z]|(?:abstract|introduction|background|preliminaries|related\s+work|method(?:ology)?|proposed\s+method|architecture|experiments?|evaluation|results|ablation|discussion|conclusions?|references)\b)", line, re.IGNORECASE)
@@ -1358,7 +1540,15 @@ class UniversalDocumentRAGEngine:
                                 and not line.endswith((".", "。", ";", "；"))
                             )
                             if is_heading:
-                                lines.append(f"### {line}")
+                                normalized = re.sub(r"\W+", " ", line.casefold()).strip()
+                                if normalized in seen_headings:
+                                    continue
+                                seen_headings.add(normalized)
+                                depth = self._infer_mindmap_heading_depth(line)
+                                # Keep transitions readable if a document starts with a subsection.
+                                depth = min(depth, previous_depth + 1)
+                                previous_depth = depth
+                                lines.append(f"{'#' * min(depth + 2, 5)} {line}")
                                 lines.append(f"- 📍 考据定位: 第 {page_idx + 1} 页")
                     return "\n".join(lines)
             except Exception as e:
@@ -1371,7 +1561,7 @@ class UniversalDocumentRAGEngine:
                 for idx, slide in enumerate(prs.slides, 1):
                     title = f"幻灯片 #{idx}"
                     if slide.shapes.title and slide.shapes.title.text.strip():
-                        title = f"Slide {idx}: {slide.shapes.title.text.strip()}"
+                        title = f"Slide {idx}: {self._clean_mindmap_heading(slide.shapes.title.text)}"
                     lines.append(f"### {title}")
                     lines.append(f"- 📍 课件定位: 第 {idx} 张幻灯片")
                 return "\n".join(lines)
@@ -1383,9 +1573,13 @@ class UniversalDocumentRAGEngine:
                 doc = docx.Document(str(target_file))
                 lines.append("## 📝 讲义章节脉络")
                 for p in doc.paragraphs:
-                    text = p.text.strip()
+                    text = self._clean_mindmap_heading(p.text)
+                    if not text:
+                        continue
+                    style_depth = re.match(r"Heading\s*(\d+)", p.style.name, re.IGNORECASE)
                     if p.style.name.startswith("Heading") or re.match(r"^(第[一二三四五六七八九十\d]+[章节部分]|[\d一二三四]、)", text):
-                        lines.append(f"### {text}")
+                        depth = int(style_depth.group(1)) if style_depth else self._infer_mindmap_heading_depth(text)
+                        lines.append(f"{'#' * min(max(depth, 1) + 1, 5)} {text}")
                 return "\n".join(lines)
             except Exception as e:
                 return f"# 📚 《{stem}》\n- 文档解析异常: {e}"
@@ -1443,9 +1637,21 @@ def sanitize_topic_title(raw_title: str) -> str:
 
 
 def _condense_mindmap_node(text: str, max_len: int = 96) -> str:
-    """将长句要点精炼为适合思维导图节点的单行文本，同时保护行内 $...$ 公式不被腰斩"""
+    """将长句要点精炼为单行文本，避免把公式或 TeX 命令截断。"""
     s = re.sub(r"\s+", " ", str(text or "")).strip()
     s = re.sub(r"[;；。]+$", "", s)
+
+    # 导图只保留短公式提示。完整公式继续放在正文和证据原页中，避免
+    # Markmap 节点因为长公式、表格或 PDF 残片被撑成一整行。
+    s = re.sub(r"\\(?:mathrm|textrm|text|operatorname|mathbf|mathit|mathbb|mathcal|mathfrak|cal)\s*\{([^{}]*)\}", r"\1", s)
+    s = re.sub(r"\\(?:cal|rm|bf)\b", "", s)
+    s = re.sub(r"\$\$([^$\n]{33,})\$\$|(?<!\$)\$([^$\n]{33,})\$(?!\$)", "（公式）", s)
+    s = re.sub(r"\\\[([^\]]{33,})\\\]|\\\(([^)]{33,})\\\)", "（公式）", s)
+    if s.count("$") % 2 == 1:
+        open_dollar = s.rfind("$")
+        s = s[:open_dollar].rstrip("（(，,：: ") + "（公式）"
+    s = re.sub(r"\\(?:text|mathrm|mathcal|mathbb|frac|sqrt)\b[^\n]*$", "（公式）", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
     if len(s) <= max_len:
         return s
     # 优先在句末标点截断
@@ -1455,6 +1661,28 @@ def _condense_mindmap_node(text: str, max_len: int = 96) -> str:
         if pos >= int(max_len * 0.55):
             cut = cut[:pos]
             break
+
+    # 如果截断点落在完整公式、\(...\)、\[...\] 或 TeX 命令内部，退回到公式起点。
+    formula_spans = list(re.finditer(
+        r"\$\$[\s\S]*?\$\$|(?<!\$)\$[^$\n]+?\$(?!\$)|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)",
+        s,
+    ))
+    for span in formula_spans:
+        if span.start() < len(cut) < span.end():
+            if span.start() <= 8:
+                return "公式"
+            cut = s[:span.start()].rstrip("（(，,：: ")
+            break
+
+    # 处理没有数学定界符的 PDF TeX 残片，例如 \text{Hz}、\mathcal{A}。
+    tex_spans = re.finditer(r"\\[A-Za-z]+(?:\s*\{[^{}\n]*\})?", s)
+    for span in tex_spans:
+        if span.start() < len(cut) < span.end():
+            if span.start() <= 8:
+                return "公式"
+            cut = s[:span.start()].rstrip("（(，,：: ")
+            break
+
     # 防止截断落在未闭合的 $...$ 公式中间
     if cut.count("$") % 2 == 1:
         last_dollar = cut.rfind("$")
@@ -1493,6 +1721,7 @@ def extract_answer_mindmap(answer_md: str, topic_title: str = "当前研讨核�
     skip_references_section = False
     in_code_block = False
     in_math_block = False
+    table_noted = False
 
     def _is_caption_line(txt: str) -> bool:
         return bool(re.match(r"^(?:表|图|Table|Figure|Fig\.?)\s*\d+", txt, re.IGNORECASE))
@@ -1527,13 +1756,16 @@ def extract_answer_mindmap(answer_md: str, topic_title: str = "当前研讨核�
         if re.match(r"^[-*_]{3,}$", line):
             continue
         if line.startswith("|") or "| ---" in line or line.count("|") >= 2:
+            if current_section and not table_noted:
+                lines.append("- 📊 表格数据已在正文中以表格显示")
+                table_noted = True
             continue
 
         # 1. 兼容解析 ASCII 字符树
         m_tree = re.match(r"^([\|│\s]*)(?:[├└]──|\+-+)\s*(.+)$", line)
         if m_tree:
             indent_str = m_tree.group(1)
-            content = _condense_mindmap_node(m_tree.group(2).strip(), 96)
+            content = _condense_mindmap_node(m_tree.group(2).strip(), 78)
             pipes = indent_str.count("|") + indent_str.count("│")
             if pipes == 0:
                 lines.append(f"## {content}")
@@ -1561,9 +1793,10 @@ def extract_answer_mindmap(answer_md: str, topic_title: str = "当前研讨核�
             if _is_caption_line(txt):
                 continue
             target_level = min(4, max(2, 2 + (h_len - min_md_level)))
-            lines.append(f"{'#' * target_level} {_condense_mindmap_node(txt, 72)}")
+            lines.append(f"{'#' * target_level} {_condense_mindmap_node(txt, 62)}")
             current_section = txt
             section_items_count = 0
+            table_noted = False
             continue
 
         if skip_references_section:
@@ -1576,11 +1809,12 @@ def extract_answer_mindmap(answer_md: str, topic_title: str = "当前研讨核�
             if _is_caption_line(txt):
                 continue
             if re.match(r"^[0-9一二三四五六七八九十]+[\.、\s]", txt) and not current_section:
-                lines.append(f"## {_condense_mindmap_node(txt, 72)}")
+                lines.append(f"## {_condense_mindmap_node(txt, 62)}")
             else:
-                lines.append(f"### {_condense_mindmap_node(txt, 72)}")
+                lines.append(f"### {_condense_mindmap_node(txt, 62)}")
             current_section = txt
             section_items_count = 0
+            table_noted = False
             continue
 
         # 4. 匹配列表项: - 或 * 或 1. 2. 3.（保留全部实质要点，超长智能精炼而非丢弃）
@@ -1593,18 +1827,18 @@ def extract_answer_mindmap(answer_md: str, topic_title: str = "当前研讨核�
                 lines.append("## 核心要点概览")
                 current_section = "核心要点概览"
                 section_items_count = 0
-            if section_items_count < 8:
-                condensed = _condense_mindmap_node(item_text, 98)
+            if section_items_count < 5:
+                condensed = _condense_mindmap_node(item_text, 78)
                 if condensed:
                     lines.append(f"- {condensed}")
                     section_items_count += 1
             continue
 
         # 5. 纯段落文字兜底：若当前章节下尚无子节点，抽取段落核心干货句，彻底杜绝空光杆分支
-        if current_section and section_items_count < 2 and len(line) >= 14 and not line.startswith("<") and "|" not in line:
+        if current_section and section_items_count < 1 and len(line) >= 14 and not line.startswith("<") and "|" not in line:
             if _is_caption_line(line) or line.startswith(">"):
                 continue
-            condensed = _condense_mindmap_node(line, 98)
+            condensed = _condense_mindmap_node(line, 78)
             if condensed:
                 lines.append(f"- {condensed}")
                 section_items_count += 1

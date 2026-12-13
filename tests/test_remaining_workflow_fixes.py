@@ -135,6 +135,35 @@ def api(monkeypatch, tmp_path):
     return module
 
 
+def test_chat_uses_saved_topic_with_stale_or_empty_checkpoint(api, monkeypatch):
+    sid = SessionManager.create_session("会话").session_id
+    seen = []
+
+    def observe(state):
+        seen.append((state.get("active_subject"), state.get("sub_subject")))
+        return {"final_answer": "测试回答"}
+
+    graph = w.StateGraph(w.MasterAgentState)
+    graph.add_node("observe", observe)
+    graph.add_edge(w.START, "observe")
+    graph.add_edge("observe", w.END)
+    app = graph.compile(checkpointer=w.MemorySaver())
+    monkeypatch.setattr(api, "master_app", app)
+    config = {"configurable": {"thread_id": sid}}
+    app.invoke({"active_subject": "旧主题", "sub_subject": "旧分支"}, config)
+    seen.clear()
+    SessionManager.update_topic_state(sid, {"current_topic": "图检索", "sub_topic": "排序",
+                                           "status": "LOCKED", "evolution_path": ["图检索"]})
+    req = api.ChatRequest(query="继续解释", session_id=sid)
+    api._execute_chat_workflow(req)
+    # Recreate the graph without any in-process checkpoints, keeping only session JSON.
+    monkeypatch.setattr(api, "master_app", graph.compile(checkpointer=w.MemorySaver()))
+    api._execute_chat_workflow(req)
+    SessionManager.clear_session_messages(sid)
+    api._execute_chat_workflow(req)
+    assert seen == [("图检索", "排序"), ("图检索", "排序"), ("", "")]
+
+
 def test_api_clear_finishes_after_graph_and_does_not_republish_old_data(api, monkeypatch):
     session = SessionManager.create_session("旧话题")
     SessionManager.add_message(session.session_id, ChatMessage(sender="agent", content="旧答案"))

@@ -100,176 +100,62 @@
     pageAbort: null,
   };
 
-  function escapeHtml(s) {
-    return String(s || '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
-  }
+  const escapeHtml = window.YunshanShared.escapeHtml;
 
   function renderBasicMarkdown(md) {
-    const cleanedMd = typeof window.cleanAcademicMathText === 'function' ? window.cleanAcademicMathText(md || '') : String(md || '');
-    let src = String(cleanedMd).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const tokens = [];
-    const putToken = (html) => {
-      const id = `@@RTOK_${tokens.length}@@`;
-      tokens.push(html);
-      return id;
-    };
+    const source = String(md || '').replace(/\r\n?/g, '\n');
+    if (!window.marked) return `<div class="reader-md">${escapeHtml(source).replace(/\n/g, '<br>')}</div>`;
 
-    // 1. 先提取代码块与数学公式（在 escapeHtml 之前，避免 < > & 破坏 LaTeX）
-    src = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) =>
-      putToken(`<div class="reader-code-wrap"><button type="button" class="reader-code-copy-btn" title="复制完整代码">复制</button><pre class="reader-code-block"><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre></div>`)
-    );
-
-    if (window.katex) {
-      src = src.replace(/\$\$([\s\S]*?)\$\$/g, (m, f) => {
-        try {
-          return `\n${putToken(`<div class="reader-math-display">${window.katex.renderToString(f.trim(), { displayMode: true, throwOnError: false, output: 'html' })}</div>`)}\n`;
-        } catch (_) {
-          return putToken(`<pre class="reader-code-block">${escapeHtml(m)}</pre>`);
-        }
-      });
-      src = src.replace(/\\\[([\s\S]*?)\\\]/g, (m, f) => {
-        try {
-          return `\n${putToken(`<div class="reader-math-display">${window.katex.renderToString(f.trim(), { displayMode: true, throwOnError: false, output: 'html' })}</div>`)}\n`;
-        } catch (_) {
-          return putToken(`<pre class="reader-code-block">${escapeHtml(m)}</pre>`);
-        }
-      });
-      src = src.replace(/(?<!\\)\$([^\$\n]+?)(?<!\\)\$/g, (m, f) => {
-        try {
-          return putToken(window.katex.renderToString(f.trim(), { displayMode: false, throwOnError: false, output: 'html' }));
-        } catch (_) {
-          return escapeHtml(m);
-        }
-      });
-      src = src.replace(/\\\((.+?)\\\)/g, (m, f) => {
-        try {
-          return putToken(window.katex.renderToString(f.trim(), { displayMode: false, throwOnError: false, output: 'html' }));
-        } catch (_) {
-          return escapeHtml(m);
-        }
-      });
-    }
-
-    const formatInline = (text) => {
-      let s = escapeHtml(text);
-      s = s.replace(/`([^`\n]+)`/g, '<code class="inline-code">$1</code>');
-      s = s.replace(/\*\*([^*\n]+?)\*\*/g, '<strong>$1</strong>');
-      s = s.replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>');
-      s = s.replace(/\[(S\d+)\]/g, '<button type="button" class="reader-cite-badge" data-sid="$1" title="点击定位并核验来源 [$1]">[$1]</button>');
-      return s;
-    };
-
-    const lines = src.split('\n');
-    const out = [];
-    let i = 0;
-
-    while (i < lines.length) {
-      const raw = lines[i];
-      const trimmed = raw.trim();
-
-      if (!trimmed) {
-        i += 1;
-        continue;
-      }
-      if (/^@@RTOK_\d+@@$/.test(trimmed)) {
-        out.push(trimmed);
-        i += 1;
-        continue;
-      }
-      if (/^[-*_]{3,}$/.test(trimmed)) {
-        out.push('<hr/>');
-        i += 1;
-        continue;
-      }
-      const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-      if (hMatch) {
-        const lvl = hMatch[1].length;
-        out.push(`<h${lvl}>${formatInline(hMatch[2])}</h${lvl}>`);
-        i += 1;
-        continue;
-      }
-      if (trimmed.startsWith('>')) {
-        const bqLines = [];
-        while (i < lines.length && lines[i].trim().startsWith('>')) {
-          bqLines.push(formatInline(lines[i].trim().replace(/^>\s?/, '')));
-          i += 1;
-        }
-        out.push(`<blockquote>${bqLines.join('<br/>')}</blockquote>`);
-        continue;
-      }
-      // Markdown 表格
-      if (trimmed.includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1].trim())) {
-        const parseRow = (r) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
-        const headers = parseRow(trimmed);
-        i += 2;
-        const rows = [];
-        while (i < lines.length && lines[i].trim().includes('|')) {
-          rows.push(parseRow(lines[i]));
-          i += 1;
-        }
-        const thead = `<thead><tr>${headers.map((h) => `<th>${formatInline(h)}</th>`).join('')}</tr></thead>`;
-        const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${formatInline(c)}</td>`).join('')}</tr>`).join('')}</tbody>`;
-        out.push(`<div class="reader-table-wrap"><table>${thead}${tbody}</table></div>`);
-        continue;
-      }
-      // 无序列表 (- / * / •)
-      if (/^\s*[-*•]\s+/.test(raw)) {
-        const items = [];
-        while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
-          items.push(`<li>${formatInline(lines[i].replace(/^\s*[-*•]\s+/, ''))}</li>`);
-          i += 1;
-        }
-        out.push(`<ul>${items.join('')}</ul>`);
-        continue;
-      }
-      // 有序列表 (1. / 2.)
-      if (/^\s*\d+\.\s+/.test(raw)) {
-        const items = [];
-        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-          items.push(`<li>${formatInline(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
-          i += 1;
-        }
-        out.push(`<ol>${items.join('')}</ol>`);
-        continue;
-      }
-
-      // 普通段落（合并连续非特殊行）
-      const paraLines = [];
-      while (
-        i < lines.length &&
-        lines[i].trim() &&
-        !/^@@RTOK_\d+@@$/.test(lines[i].trim()) &&
-        !/^[-*_]{3,}$/.test(lines[i].trim()) &&
-        !/^#{1,4}\s+/.test(lines[i].trim()) &&
-        !lines[i].trim().startsWith('>') &&
-        !/^\s*[-*•]\s+/.test(lines[i]) &&
-        !/^\s*\d+\.\s+/.test(lines[i])
-      ) {
-        paraLines.push(formatInline(lines[i].trim()));
-        i += 1;
-      }
-      if (paraLines.length) {
-        out.push(`<p>${paraLines.join('<br/>')}</p>`);
-      }
-    }
-
-    let html = `<div class="reader-md">${out.join('')}</div>`;
-    tokens.forEach((tok, idx) => {
-      html = html.replace(`@@RTOK_${idx}@@`, tok);
+    // 保留 Markdown 的空行和缩进。代码交给 marked，公式在解析前隔离，避免下标和竖线被当成排版符号。
+    const formulas = [];
+    const protectedParts = /(`{3,}|~{3,})[\s\S]*?\1|(`+)[^\n]*?\2|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|(?<!\\)\$[^$\n]+?(?<!\\)\$|^([ \t]*)•[ \t]+/gm;
+    const src = source.replace(protectedParts, (match, fence, code, indent) => {
+      if (fence || code) return match;
+      if (indent !== undefined) return indent + '- ';
+      const display = match.startsWith('$$') || match.startsWith('\\[');
+      const width = match.startsWith('$') && !display ? 1 : 2;
+      const formula = window.YunshanShared.math.renderFormula(match.slice(width, -width).trim(), display);
+      const index = formulas.push(display ? `<span class="reader-math-display">${formula}</span>` : formula) - 1;
+      return `\uE000${index}\uE001`;
     });
-    return html;
+
+    // 使用页面自带的 marked，仅为伴读回复设置渲染规则。
+    const renderer = new window.marked.Renderer();
+    renderer.html = ({ text }) => /^<br\s*\/?>$/i.test(text) ? '<br>' : escapeHtml(text);
+    renderer.image = ({ text }) => escapeHtml(text);
+    renderer.link = function ({ href, tokens }) {
+      const label = this.parser.parseInline(tokens);
+      return /^https?:\/\//i.test(href)
+        ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+        : label;
+    };
+    renderer.code = ({ text }) =>
+      `<div class="reader-code-wrap"><button type="button" class="reader-code-copy-btn" title="复制完整代码">复制</button><pre class="reader-code-block"><code>${escapeHtml(text)}</code></pre></div>`;
+    renderer.codespan = ({ text }) => `<code class="inline-code">${text}</code>`;
+    const renderTable = renderer.table.bind(renderer);
+    renderer.table = token => `<div class="reader-table-wrap">${renderTable(token)}</div>`;
+    renderer.text = function (token) {
+      if (token.tokens) return this.parser.parseInline(token.tokens);
+      const text = /\\[a-zA-Z]/.test(token.raw) ? window.YunshanShared.math.renderText(token.raw) : token.text;
+      return text
+        .replace(/\[(S\d+)\]([。，；、！？]?)/g, '<span class="reader-cite-group"><button type="button" class="reader-cite-badge" data-sid="$1" title="点击定位并核验来源 [$1]">[$1]</button>$2</span>')
+        .replace(/\uE000(\d+)\uE001/g, (match, index) => formulas[index] ?? match);
+    };
+
+    const html = window.marked.parse(src, { renderer, gfm: true, breaks: true });
+    return `<div class="reader-md">${html}</div>`;
   }
 
   function openReaderWorkspace(targetFilename = null) {
+    const tabLibrary = document.getElementById('tab-nav-library');
+    const layoutLibrary = document.getElementById('library-layout');
     if (tabDialogue) tabDialogue.classList.remove('active');
     if (tabRadar) tabRadar.classList.remove('active');
+    if (tabLibrary) tabLibrary.classList.remove('active');
     tabReader.classList.add('active');
     if (layoutDialogue) layoutDialogue.style.display = 'none';
     if (layoutRadar) layoutRadar.style.display = 'none';
+    if (layoutLibrary) layoutLibrary.style.display = 'none';
     layoutReader.style.display = 'grid';
 
     if (state.mode === 'pdf' && state.filename && !targetFilename) {
@@ -489,7 +375,7 @@
 
   function loadReaderPrefs() {
     try {
-      const raw = localStorage.getItem(READER_PREFS_KEY);
+      const raw = window.YunshanShared.preferences.get('reader_progress', null, [READER_PREFS_KEY]);
       const parsed = raw ? JSON.parse(raw) : {};
       return {
         lastDoc: parsed.lastDoc || null,
@@ -502,7 +388,7 @@
 
   function saveReaderPrefs(prefs) {
     try {
-      localStorage.setItem(READER_PREFS_KEY, JSON.stringify(prefs));
+      window.YunshanShared.preferences.set('reader_progress', JSON.stringify(prefs));
     } catch (_) {}
   }
 
@@ -613,7 +499,10 @@
       state.docs = data.documents || [];
       if (!docListEl) return;
       if (!state.docs.length) {
-        docListEl.innerHTML = '<div style="font-size:0.75rem;color:#64748b;padding:8px;">暂无本地文档，点击上方“上传”导入 PDF / Word / PPT / EPUB。</div>';
+        docListEl.innerHTML = '<div style="font-size:0.75rem;color:#64748b;padding:8px;">暂无本地文档，点击上方“上传”导入或从“藏书阁”直接精读。</div>';
+        if (autoSelectFilename) {
+          await openDocument(autoSelectFilename);
+        }
         return;
       }
       const prefs = loadReaderPrefs();
@@ -650,6 +539,12 @@
 
   async function openDocument(filename) {
     if (!filename) return;
+    const priorContext = window.YunshanShared.workspace.getActiveDocument();
+    window.YunshanShared.workspace.selectDocument({
+      ...(priorContext && priorContext.filename === filename ? priorContext : {}),
+      filename,
+      source: 'reader',
+    });
     const prefs = loadReaderPrefs();
     const savedDoc = prefs.docs && prefs.docs[filename];
     const savedPage = savedDoc && savedDoc.page ? Math.max(1, parseInt(savedDoc.page, 10) || 1) : 1;
@@ -664,7 +559,8 @@
     hideSelectionPopover();
     if (searchResultsEl) searchResultsEl.innerHTML = '';
     if (searchStatusEl) searchStatusEl.textContent = '';
-    if (activeDocTitleEl) activeDocTitleEl.textContent = filename;
+    const displayTitle = filename.startsWith('lib:') ? filename.slice(4).split('/').pop() : filename;
+    if (activeDocTitleEl) activeDocTitleEl.textContent = displayTitle;
     if (docListEl) {
       docListEl.querySelectorAll('.reader-doc-item').forEach((el) => {
         el.classList.toggle('active', el.getAttribute('data-filename') === filename);
@@ -674,9 +570,24 @@
 
     try {
       const resp = await fetch(`/api/reader/meta?filename=${encodeURIComponent(filename)}`);
-      const meta = await resp.json();
+      const rawText = await resp.text();
+      let meta = {};
+      try {
+        meta = rawText ? JSON.parse(rawText) : {};
+      } catch (_) {
+        throw new Error(rawText.slice(0, 160) || `HTTP ${resp.status}`);
+      }
       if (!resp.ok) throw new Error(meta.detail || `HTTP ${resp.status}`);
       state.mode = meta.mode;
+      const currentWorkspaceDoc = window.YunshanShared.workspace.getActiveDocument();
+      window.YunshanShared.workspace.selectDocument({
+        ...(currentWorkspaceDoc && currentWorkspaceDoc.filename === filename ? currentWorkspaceDoc : {}),
+        assetId: meta.asset_id || (currentWorkspaceDoc && currentWorkspaceDoc.assetId) || null,
+        filename,
+        source: 'reader',
+        ingestStatus: meta.ingest_status,
+        chunksCount: meta.chunks_count || 0,
+      });
 
       if (meta.mode === 'pdf') {
         state.pageCount = meta.page_count || 1;
@@ -1303,10 +1214,7 @@
         const pageBtn = s.page
           ? `<button type="button" class="reader-chip-btn reader-msg-page-jump" data-page="${s.page}" style="padding:1px 6px;font-size:0.66rem;">📍 跳至 P.${s.page}</button>`
           : '';
-        const snippetHtml =
-          typeof window.renderInlineAcademicMath === 'function'
-            ? window.renderInlineAcademicMath(s.snippet || '')
-            : escapeHtml(s.snippet || '');
+        const snippetHtml = window.YunshanShared.math.renderText(s.snippet || '');
         return `
           <div class="reader-source-card" data-sid="${sid}" data-page="${s.page || ''}">
             <div class="reader-source-card-head">

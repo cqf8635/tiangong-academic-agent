@@ -1,9 +1,9 @@
-"""TianGong Academic Radar Daily Sync & Persistent Snapshot Engine.
+"""TianGong Academic Radar Persistent Snapshot Cache.
 
 Ensures:
 1. Keeps local JSON snapshots for fast offline reads.
-2. Refreshes stale snapshots on the six-hour background schedule; foreground Radar requests fetch on demand.
-3. Yields to active user searches and stops the current sweep while the arXiv circuit breaker is open.
+2. Foreground Radar requests fetch on demand and update local snapshots without any background timer.
+3. Manual sync (if invoked explicitly) yields to active user searches and stops while the arXiv circuit breaker is open.
 """
 
 from __future__ import annotations
@@ -43,7 +43,6 @@ class RadarSyncEngine:
     def __init__(self, paper_searcher: Any):
         self.paper_searcher = paper_searcher
         self._stop_event = threading.Event()
-        self._worker_thread: Optional[threading.Thread] = None
         self._last_sync_timestamp: float = 0.0
 
     def get_cache_file(self, major: str, sub_key: str = "all") -> Path:
@@ -138,34 +137,3 @@ class RadarSyncEngine:
 
         self._last_sync_timestamp = time.time()
         logger.info("[天工雷达] 每日文献同步完成，本地快照已更新完毕")
-
-    def _background_loop(self):
-        """Refresh stale snapshots periodically; foreground Radar browsing fetches on demand."""
-        sync_interval_seconds = 6 * 3600
-        while not self._stop_event.is_set():
-            # 采用 10 秒递进检测，便于优雅退出
-            for _ in range(int(sync_interval_seconds // 10)):
-                if self._stop_event.is_set():
-                    break
-                time.sleep(10)
-
-            if not self._stop_event.is_set():
-                self.sync_core_majors_now()
-
-    def start_scheduler(self):
-        """启动后台自动更新线程"""
-        if self._worker_thread and self._worker_thread.is_alive():
-            return
-        self._stop_event.clear()
-        self._worker_thread = threading.Thread(
-            target=self._background_loop,
-            daemon=True,
-            name="TianGongRadarSyncThread",
-        )
-        self._worker_thread.start()
-
-    def stop_scheduler(self):
-        """停止后台同步线程"""
-        self._stop_event.set()
-        if self._worker_thread:
-            self._worker_thread.join(timeout=2.0)

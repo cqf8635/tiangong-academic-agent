@@ -4,7 +4,7 @@
 Starts:
 - Master Multi-Agent Brain (LangGraph, ChromaDB, BGE-M3, BGE-Reranker)
 - Whisper Live Voice & Audio Stream Worker (WebSocket)
-- Web research assistant frontend (http://localhost:8008)
+- Web research assistant frontend (http://localhost:8888)
 - MCP Server Compatibility
 """
 

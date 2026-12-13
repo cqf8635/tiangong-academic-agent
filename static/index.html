@@ -4,10 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>竹知静思 · 多智能体科研研讨空间</title>
-  <link rel="stylesheet" href="css/style.css?v=20261206_inkwash_v35">
+  <link rel="stylesheet" href="css/style.css?v=20261212_evidence_layout_v39">
   <link rel="stylesheet" href="css/radar_yunshan.css?v=20261206_inkwash_v35">
-  <link rel="stylesheet" href="css/reader.css?v=20261206_inkwash_v35">
-  <script>try{var _fs=localStorage.getItem('zhuzhi_font_scale_px');if(_fs&&parseFloat(_fs)>=13&&parseFloat(_fs)<=22){document.documentElement.style.fontSize=_fs+'px';}}catch(_){}</script>
+  <link rel="stylesheet" href="css/reader.css?v=20261213_markdown_v36">
+  <link rel="stylesheet" href="css/library.css?v=20261212_v1">
+  <script>try{var _fs=localStorage.getItem('yunshan:preferences:v1:font_scale_px')||localStorage.getItem('zhuzhi_font_scale_px');if(_fs&&parseFloat(_fs)>=13&&parseFloat(_fs)<=22){document.documentElement.style.fontSize=_fs+'px';}}catch(_){}</script>
   <!-- KaTeX for Beautiful LaTeX Math Equations (100% 本地离线加载，零海外 CDN 依赖) -->
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
   <script defer src="vendor/katex/katex.min.js"></script>
@@ -56,6 +57,9 @@
           </button>
           <button class="nav-tab-btn" id="tab-nav-reader" title="PDF/书籍高清原貌阅读、扫描件框选与多模态伴读">
             <span class="tab-icon">📖</span> 经卷精读
+          </button>
+          <button class="nav-tab-btn" id="tab-nav-library" title="零切片多学科图书馆：浏览、上传、下载、直达精读与主研讨">
+            <span class="tab-icon">📚</span> 藏书阁
           </button>
         </div>
       </nav>
@@ -660,6 +664,79 @@
       </aside>
     </main>
 
+    <!-- 藏书阁：零切片多学科图书馆（支持上传、下载、直达精读与主研讨） -->
+    <main class="library-layout" id="library-layout" style="display: none;">
+      <aside class="library-sidebar">
+        <div class="library-sidebar-header">
+          <span class="library-sidebar-title">📚 多学科藏书阁</span>
+          <button type="button" class="action-btn-mini" id="btn-library-refresh" title="刷新书架目录与藏书统计">🔄 刷新</button>
+        </div>
+        <div class="library-tree-scroll" id="library-tree-container">
+          <div style="font-size:0.78rem;color:#5a6d66;padding:12px;">⏳ 正在加载学科书架...</div>
+        </div>
+      </aside>
+
+      <section class="library-main" id="library-dropzone">
+        <div class="library-toolbar">
+          <div class="library-breadcrumb-wrap">
+            <span class="library-breadcrumb" id="library-breadcrumb">全部藏书</span>
+            <span class="library-total-badge" id="library-total-badge">0 册</span>
+          </div>
+          <div class="library-controls">
+            <input type="text" id="library-search-input" class="library-search-input" placeholder="检索书名、作者或路径..." />
+            <select id="library-ext-filter" class="library-select" title="按格式筛选">
+              <option value="all">全部格式</option>
+              <option value="pdf">仅 PDF</option>
+              <option value="office">Word / PPT</option>
+              <option value="text">EPUB / MD / TXT</option>
+            </select>
+            <select id="library-sort-select" class="library-select" title="排序方式">
+              <option value="name">按书名排序</option>
+              <option value="mtime">按最近入阁</option>
+              <option value="size">按体积排序</option>
+            </select>
+            <div class="library-view-toggle" title="切换封面墙 / 列表视图">
+              <button type="button" class="library-view-btn active" id="btn-library-view-grid" data-view="grid">🖼️ 封面</button>
+              <button type="button" class="library-view-btn" id="btn-library-view-list" data-view="list">☰ 列表</button>
+            </div>
+            <button type="button" class="action-btn-mini" id="btn-library-import-toggle" title="直接从本机任意文件夹批量复制或剪切书籍到当前书架">
+              📂 导入本地文件夹
+            </button>
+            <button type="button" class="library-upload-btn" id="btn-library-upload" title="上传书籍/资料到当前选中书架（支持拖拽）">
+              📤 上传到当前书架
+            </button>
+            <input type="file" id="library-upload-input" multiple accept=".pdf,.epub,.doc,.docx,.ppt,.pptx,.txt,.md,.markdown,.tex,.djvu" style="display:none;" />
+          </div>
+        </div>
+
+        <div class="library-upload-bar" id="library-import-panel" style="gap:8px;flex-wrap:wrap;">
+          <span style="font-weight:700;">📂 批量导入本地文件夹：</span>
+          <input type="text" id="library-import-path" class="library-search-input" style="flex:1;min-width:240px;" placeholder="输入本机文件夹路径，如 /home/user/Books 或 D:\电子书" />
+          <select id="library-import-mode" class="library-select" title="选择复制还是剪切">
+            <option value="copy">复制导入（保留原文件）</option>
+            <option value="move">剪切移入（移动原文件）</option>
+          </select>
+          <button type="button" class="library-upload-btn" id="btn-library-import-run">开始导入</button>
+          <button type="button" class="action-btn-mini" id="btn-library-import-cancel">取消</button>
+        </div>
+
+        <div class="library-upload-bar" id="library-status-bar">
+          <span id="library-status-text"></span>
+          <button type="button" class="action-btn-mini" id="btn-library-status-close">✕</button>
+        </div>
+
+        <div class="library-book-list" id="library-book-list"></div>
+
+        <div class="library-pagination">
+          <span id="library-page-summary">第 1 / 1 页</span>
+          <div class="library-page-btns">
+            <button type="button" class="action-btn-mini" id="btn-library-prev" disabled>◀ 上一页</button>
+            <button type="button" class="action-btn-mini" id="btn-library-next" disabled>下一页 ▶</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
     <!-- 隐藏的全局音频播放器 -->
     <audio id="global-tts-audio" style="display:none;"></audio>
   </div>
@@ -945,10 +1022,12 @@
     </div>
   </div>
 
-  <script src="js/digital_avatar_engine.js?v=20261126_v2"></script>
-  <script src="js/app.js?v=20261206_v10"></script>
-  <script src="js/radar_controller.js?v=20261204_v4"></script>
-  <script src="js/settings_controller.js?v=20261206_v7"></script>
-  <script src="js/reader_controller.js?v=20261206_v10"></script>
+  <script src="js/shared_utils.js?v=20261212_unified_math_v5"></script>
+  <script src="js/digital_avatar_engine.js?v=20261212_math_v3"></script>
+  <script src="js/app.js?v=20261213_chat_send_v26"></script>
+  <script src="js/radar_controller.js?v=20261212_shared_v3"></script>
+  <script src="js/settings_controller.js?v=20261212_shared_v2"></script>
+  <script src="js/reader_controller.js?v=20261213_markdown_v5"></script>
+  <script src="js/library_controller.js?v=20261212_shared_math_v4"></script>
 </body>
 </html>

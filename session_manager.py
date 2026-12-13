@@ -30,6 +30,7 @@ SESSIONS_DIR = BASE_DIR / "sessions"
 SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
 _SESSION_LOCKS: WeakValueDictionary[str, threading.RLock] = WeakValueDictionary()
 _SESSION_LOCKS_GUARD = threading.Lock()
+_SESSION_INDEX_LOCK = threading.RLock()
 
 
 def _serialized_session_access(method):
@@ -167,6 +168,11 @@ class SessionManager:
 
     @classmethod
     def list_sessions(cls) -> List[Dict[str, Any]]:
+        with _SESSION_INDEX_LOCK:
+            return cls._list_sessions_locked()
+
+    @classmethod
+    def _list_sessions_locked(cls) -> List[Dict[str, Any]]:
         sessions = []
         empty_default_sessions = []
         for f in SESSIONS_DIR.glob("*.json"):
@@ -216,6 +222,11 @@ class SessionManager:
 
     @classmethod
     def create_session(cls, title: str = "新建研讨会话", domain: str = "custom", session_id: Optional[str] = None) -> ConversationSession:
+        with _SESSION_INDEX_LOCK:
+            return cls._create_session_locked(title=title, domain=domain, session_id=session_id)
+
+    @classmethod
+    def _create_session_locked(cls, title: str, domain: str, session_id: Optional[str]) -> ConversationSession:
         # 如果是新建默认空会话，且当前已有一个未使用的空会话，则直接复用，避免产生冗余空会话
         if not session_id and ("新建" in title):
             for f in SESSIONS_DIR.glob("*.json"):
