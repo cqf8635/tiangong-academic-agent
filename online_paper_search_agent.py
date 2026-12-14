@@ -1088,6 +1088,7 @@ class OnlinePaperSearchAgent:
         start: int = 0,
         max_results: int = 15,
         is_background: bool = False,
+        browse_scope: str = "latest",
     ) -> Dict[str, Any]:
         """天工雷达专用的全学科精准检索引擎，具备内存LRU秒级防限流、本地快照无缝容灾与子学科分布统计"""
         import copy
@@ -1099,8 +1100,8 @@ class OnlinePaperSearchAgent:
             self.mark_user_active()
 
         # Latest browsing uses the official daily feed on a separate host. Search
-        # terms and relevance sorting continue through the existing search path.
-        latest_browse = not (query or "").strip() and sort_by == "submittedDate"
+        # terms, explicit full-history scope, and relevance sorting use the historical search path.
+        latest_browse = (browse_scope != "all") and not (query or "").strip() and sort_by == "submittedDate"
         if latest_browse:
             try:
                 rss_res = self._radar_latest_updates(major, sub_categories, start, max_results)
@@ -1117,6 +1118,7 @@ class OnlinePaperSearchAgent:
             tuple(sorted(sub_categories or [])),
             search_in,
             sort_by,
+            browse_scope,
             start,
             max_results,
         )

@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="css/style.css?v=20261213_orch_xuan_v42">
   <link rel="stylesheet" href="css/radar_yunshan.css?v=20261206_inkwash_v35">
   <link rel="stylesheet" href="css/reader.css?v=20261213_markdown_v36">
-  <link rel="stylesheet" href="css/library.css?v=20261212_v1">
+  <link rel="stylesheet" href="css/library.css?v=20261214_autoclass_v3">
   <script>try{var _fs=localStorage.getItem('yunshan:preferences:v1:font_scale_px')||localStorage.getItem('zhuzhi_font_scale_px');if(_fs&&parseFloat(_fs)>=13&&parseFloat(_fs)<=22){document.documentElement.style.fontSize=_fs+'px';}}catch(_){}</script>
   <!-- KaTeX for Beautiful LaTeX Math Equations (100% 本地离线加载，零海外 CDN 依赖) -->
   <link rel="stylesheet" href="vendor/katex/katex.min.css">
@@ -448,6 +448,13 @@
             </select>
           </div>
           <div class="radar-form-row">
+            <label class="radar-label">收录范围：</label>
+            <div class="radar-radio-group">
+              <label class="radio-label" title="实时拉取 arXiv 本期新发公告，速度快且不触限流"><input type="radio" name="radar-browse-scope" value="latest" checked> 本期新发</label>
+              <label class="radio-label" title="按时间倒序翻阅 arXiv 全部历史总库（按页懒加载，不卡顿）"><input type="radio" name="radar-browse-scope" value="all"> 全部历史</label>
+            </div>
+          </div>
+          <div class="radar-form-row">
             <label class="radar-label">典籍编次：</label>
             <div class="radar-radio-group">
               <label class="radio-label"><input type="radio" name="radar-sort" value="submittedDate" checked> 最新录入 (Time)</label>
@@ -683,7 +690,11 @@
             <span class="library-total-badge" id="library-total-badge">0 册</span>
           </div>
           <div class="library-controls">
-            <input type="text" id="library-search-input" class="library-search-input" placeholder="检索书名、作者或路径..." />
+            <div class="library-search-wrap" id="library-search-wrap">
+              <input type="text" id="library-search-input" class="library-search-input" placeholder="检索书名、作者或路径..." autocomplete="off" />
+              <button type="button" id="library-search-clear" class="library-search-clear" title="清除检索词">×</button>
+              <div class="library-search-history" id="library-search-history"></div>
+            </div>
             <select id="library-ext-filter" class="library-select" title="按格式筛选">
               <option value="all">全部格式</option>
               <option value="pdf">仅 PDF</option>
@@ -702,8 +713,12 @@
             <button type="button" class="action-btn-mini" id="btn-library-import-toggle" title="直接从本机任意文件夹批量复制或剪切书籍到当前书架">
               📂 导入本地文件夹
             </button>
-            <button type="button" class="library-upload-btn" id="btn-library-upload" title="上传书籍/资料到当前选中书架（支持拖拽）">
-              📤 上传到当前书架
+            <label class="library-auto-classify-toggle" title="开启后：上传或批量导入时按书名与 PDF 元数据自动归入对应学科书架，未识别的落回待分拣收件箱">
+              <input type="checkbox" id="library-auto-classify" checked />
+              <span>✨ 自动归类</span>
+            </label>
+            <button type="button" class="library-upload-btn" id="btn-library-upload" title="上传书籍/资料（支持拖拽；勾选自动归类则按学科自动分拣）">
+              📤 上传书籍
             </button>
             <input type="file" id="library-upload-input" multiple accept=".pdf,.epub,.doc,.docx,.ppt,.pptx,.txt,.md,.markdown,.tex,.djvu" style="display:none;" />
           </div>
@@ -1025,9 +1040,9 @@
   <script src="js/shared_utils.js?v=20261212_unified_math_v5"></script>
   <script src="js/digital_avatar_engine.js?v=20261212_math_v3"></script>
   <script src="js/app.js?v=20261213_session_tab_v28"></script>
-  <script src="js/radar_controller.js?v=20261212_shared_v3"></script>
+  <script src="js/radar_controller.js?v=20261214_browse_scope_v5"></script>
   <script src="js/settings_controller.js?v=20261212_shared_v2"></script>
   <script src="js/reader_controller.js?v=20261213_resume_doc_v6"></script>
-  <script src="js/library_controller.js?v=20261213_lib_state_v6"></script>
+  <script src="js/library_controller.js?v=20261214_tab_restore_v10"></script>
 </body>
 </html>

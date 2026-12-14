@@ -2086,6 +2086,7 @@ class RadarSearchRequest(BaseModel):
     sub_categories: Optional[List[str]] = None
     search_in: str = "all"  # all | title | authors | abstract
     sort_by: str = "submittedDate"  # submittedDate | relevance
+    browse_scope: str = "latest"  # latest (本期新发) | all (全部历史)
     start: int = 0
     max_results: int = 15
 
@@ -2102,7 +2103,12 @@ async def radar_search(req: RadarSearchRequest):
     """精准多学科雷达检索，提供子学科分布直方图与高精度文献卡片数据 (放线程池执行，避免阻塞事件循环与经卷精读)"""
     # 1. 尝试从本地持久化快照中先读取（如果未输入特定搜索词，且是请求第 1 页默认流）
     sub_key = req.sub_categories[0] if (req.sub_categories and len(req.sub_categories) == 1) else "all"
-    is_default_browse = (not req.query or not req.query.strip()) and req.start == 0 and req.sort_by == "submittedDate"
+    is_default_browse = (
+        (not req.query or not req.query.strip())
+        and req.start == 0
+        and req.sort_by == "submittedDate"
+        and req.browse_scope != "all"
+    )
 
     try:
         res = await asyncio.to_thread(
@@ -2114,6 +2120,7 @@ async def radar_search(req: RadarSearchRequest):
             sort_by=req.sort_by,
             start=req.start,
             max_results=req.max_results,
+            browse_scope=req.browse_scope,
         )
         if res and res.get("papers") and is_default_browse and not res.get("is_cached_snapshot"):
             # 自动沉淀为本地快照
@@ -2684,7 +2691,7 @@ def list_library_books(
     ext: str = "all",
     sort: str = "name",
     page: int = 1,
-    page_size: int = 40,
+    page_size: int = 60,
 ):
     """按学科/书架/关键词分页列出图书馆藏书（纯元数据，零切片）"""
     schema = _load_library_schema()
@@ -2773,7 +2780,7 @@ def list_library_books(
 
     total = len(items)
     page = max(1, int(page or 1))
-    page_size = max(10, min(200, int(page_size or 40)))
+    page_size = max(10, min(200, int(page_size or 60)))
     start = (page - 1) * page_size
     sliced = items[start : start + page_size]
 
@@ -2786,21 +2793,246 @@ def list_library_books(
     }
 
 
+_LIBRARY_AUTO_CLASSIFY_RULES: List[Tuple[str, str, List[Tuple[str, int]]]] = [
+    # 01 物理学
+    ("01_PHYSICS_物理学/06_高能与粒子物理_hep", "物理学全系 / 高能与粒子物理", [
+        (r"hep-th|hep-ph|hep-ex|hep-lat", 6),
+        (r"quantum field theory|qft|string theory|standard model|gauge theory|feynman diagram|qcd|electroweak|supersymmetry|susy|higgs|collider|particle physics", 4),
+        (r"量子场论|弦论|超弦|粒子物理|高能物理|规范场|标准模型|费曼图|夸克|胶子|重整化|路径积分|超对称", 4),
+    ]),
+    ("01_PHYSICS_物理学/08_广义相对论与引力_gr-qc", "物理学全系 / 广义相对论与引力", [
+        (r"gr-qc", 6),
+        (r"general relativity|gravitation|black hole|spacetime|schwarzschild|einstein field|gravitational wave|geodesic|lorentzian", 4),
+        (r"广义相对论|引力论|黑洞|时空几何|引力波|爱因斯坦场方程|史瓦西|相对论与引力|引力与宇宙学", 4),
+    ]),
+    ("01_PHYSICS_物理学/09_天体物理与宇宙学_astro-ph", "物理学全系 / 天体物理与宇宙学", [
+        (r"astro-ph", 6),
+        (r"astrophysics|cosmology|galaxy|galaxies|exoplanet|stellar|pulsar|supernova|dark matter|dark energy|cmb|nebula|astronomy", 4),
+        (r"天体物理|宇宙学|星系|恒星|暗物质|暗能量|超新星|脉冲星|天文学|等离子体天体", 4),
+    ]),
+    ("01_PHYSICS_物理学/03_量子物理与量子信息_quant-ph", "物理学全系 / 量子物理与量子信息", [
+        (r"quant-ph", 6),
+        (r"quantum mechanics|quantum computation|quantum information|quantum computing|qubit|entanglement|quantum optics|bell inequality|sakurai|griffiths.*quantum", 4),
+        (r"量子力学|量子计算|量子信息|量子光学|量子纠缠|高等量子力学|量子物理|量子态", 4),
+    ]),
+    ("01_PHYSICS_物理学/04_凝聚态与统计物理_cond-mat", "物理学全系 / 凝聚态与统计物理", [
+        (r"cond-mat", 6),
+        (r"condensed matter|solid state|statistical mechanics|statistical physics|thermodynamics|superconduct|magnetism|topological insulator|many-body|crystal|phonon|ising", 4),
+        (r"凝聚态|固体物理|统计物理|统计力学|热力学|超导|铁磁|多体物理|拓扑绝缘体|半导体物理|相变与临界", 4),
+    ]),
+    ("01_PHYSICS_物理学/07_核物理_nucl", "物理学全系 / 核物理", [
+        (r"nucl-th|nucl-ex", 6),
+        (r"nuclear physics|nuclear structure|nuclear reaction|radioactivity|fission|fusion|hadron|heavy ion", 4),
+        (r"核物理|原子核|核反应|核聚变|核裂变|强子物理|放射性", 4),
+    ]),
+    ("01_PHYSICS_物理学/05_非线性与复杂系统_nlin", "物理学全系 / 非线性与复杂系统", [
+        (r"\bnlin\b", 6),
+        (r"nonlinear dynamics|chaos|soliton|complex system|complex network|fractal|bifurcation|strogatz|dynamical system", 4),
+        (r"非线性|混沌|孤子|复杂系统|复杂网络|分形|分岔|动力系统", 4),
+    ]),
+    ("01_PHYSICS_物理学/01_数理物理_math-ph", "物理学全系 / 数理物理", [
+        (r"math-ph", 6),
+        (r"mathematical physics|mathematical methods.*physic|lie group|lie algebra|group theory.*physic|differential geometry.*physic|green.?s function", 4),
+        (r"数学物理|数理方程|数理方法|物理中的群论|物理中的微分几何|李群|李代数|特殊函数", 4),
+    ]),
+    ("01_PHYSICS_物理学/02_经典与应用物理_physics", "物理学全系 / 经典与应用物理", [
+        (r"classical mechanics|electrodynamics|electromagnetism|optics|acoustics|fluid mechanics|plasma physics|analytical mechanics|goldstein|jackson.*electro", 4),
+        (r"经典力学|理论力学|分析力学|电动力学|电磁学|光学|流体力学|等离子体物理|声学|大学物理|普通物理", 4),
+    ]),
+    ("01_PHYSICS_物理学/10_真题与习题集", "物理学全系 / 真题与习题集", [
+        (r"物理.*真题|物理.*习题|物理.*题解|力学.*题解|量子.*习题|考研.*物理|竞赛.*物理|problems in.*physics|problems in quantum", 5),
+    ]),
+    ("01_PHYSICS_物理学/00_名家全集与讲义", "物理学全系 / 名家全集与讲义", [
+        (r"landau|lifshitz|feynman lectures|susskind|theoretical minimum|greiner|朗道|费曼物理学|萨斯坎德|赵凯华|梁灿彬|曾谨言", 4),
+    ]),
+
+    # 02 计算机科学
+    ("02_CS_计算机科学/03_智能体与强化学习_agents-rl", "计算机科学 / 智能体与强化学习", [
+        (r"reinforcement learning|multi-?agent|agentic|langgraph|langchain|autogen|crewai|mcp|model context protocol|rlhf|grpo|ppo|q-learning|markov decision|sutton.*barto", 4),
+        (r"智能体|强化学习|多智能体|深度强化学习|马尔可夫决策", 4),
+    ]),
+    ("02_CS_计算机科学/02_大语言模型_NLP与多模态_cs-cl-cv", "计算机科学 / 大语言模型、NLP与多模态", [
+        (r"cs\.cl|cs\.cv", 6),
+        (r"\bllm\b|large language model|transformer|natural language processing|\bnlp\b|computer vision|multimodal|vision-language|\bvlm\b|diffusion model|\brag\b|retrieval-augmented|prompt engineering|fine-?tuning|attention is all|bert|gpt", 4),
+        (r"大语言模型|大模型|自然语言处理|多模态|计算机视觉|提示词工程|微调|扩散模型|检索增强", 4),
+    ]),
+    ("02_CS_计算机科学/01_人工智能与机器学习_cs-ai", "计算机科学 / 人工智能与机器学习", [
+        (r"cs\.ai|cs\.lg", 6),
+        (r"machine learning|deep learning|neural network|artificial intelligence|pattern recognition|support vector|decision tree|bayesian learning|prml|bishop|goodfellow|murphy", 4),
+        (r"机器学习|深度学习|人工智能|神经网络|模式识别|统计学习方法|西瓜书|花书|南瓜书", 4),
+    ]),
+    ("02_CS_计算机科学/04_计算机系统与编程_cs-sys", "计算机科学 / 计算机系统与编程", [
+        (r"cs\.os|cs\.dc|cs\.ni|cs\.se|cs\.db", 6),
+        (r"operating system|computer architecture|computer network|distributed system|database|compiler|linux|docker|kubernetes|rust|golang|c\+\+|python.*programming|java|mysql|redis|tcp/ip|csapp", 4),
+        (r"操作系统|计算机组成|计算机网络|分布式系统|数据库|编译原理|深入理解计算机系统|linux|docker|编程|架构师", 4),
+    ]),
+    ("02_CS_计算机科学/05_理论计算机与算法_cs-theory", "计算机科学 / 理论计算机与算法", [
+        (r"cs\.ds|cs\.cc|cs\.cr|cs\.lo", 6),
+        (r"introduction to algorithms|data structures|algorithm design|computability|complexity theory|cryptography|automata|graph algorithm|clrs|leetcode", 4),
+        (r"算法导论|数据结构|算法设计|计算理论|密码学|形式语言|自动机|图论算法", 4),
+    ]),
+    ("02_CS_计算机科学/08_面试_讲义与实战手册", "计算机科学 / 面试、讲义与实战手册", [
+        (r"面试|八股|面经|求职|实战手册|interview", 4),
+    ]),
+
+    # 03 数学
+    ("03_MATH_数学/01_分析与微分方程_math-analysis", "数学全系 / 分析与微分方程", [
+        (r"math\.ca|math\.fa|math\.ap|math\.cv", 6),
+        (r"real analysis|complex analysis|functional analysis|partial differential|ordinary differential|calculus|measure theory|fourier analysis|harmonic analysis|rudin|stein", 4),
+        (r"数学分析|实变函数|复变函数|泛函分析|微积分|偏微分方程|常微分方程|测度论|调和分析|傅里叶分析", 4),
+    ]),
+    ("03_MATH_数学/02_代数与数论_math-algebra", "数学全系 / 代数与数论", [
+        (r"math\.ag|math\.nt|math\.ra|math\.rt|math\.gr", 6),
+        (r"linear algebra|abstract algebra|number theory|galois|commutative algebra|homological algebra|representation theory|matrix analysis|strang|artin|dummit", 4),
+        (r"线性代数|抽象代数|高等代数|近世代数|数论|代数几何|交换代数|表示论|矩阵分析|矩阵论", 4),
+    ]),
+    ("03_MATH_数学/03_几何与拓扑_math-geom-topo", "数学全系 / 几何与拓扑", [
+        (r"math\.dg|math\.gt|math\.at|math\.gn", 6),
+        (r"differential geometry|algebraic topology|topology|riemannian|manifold|fiber bundle|symplectic|munkres|hatcher|do carmo", 4),
+        (r"微分几何|拓扑学|代数拓扑|点集拓扑|黎曼几何|流形|纤维丛|辛几何", 4),
+    ]),
+    ("03_MATH_数学/04_概率_组合与逻辑_math-prob-logic", "数学全系 / 概率、组合与逻辑", [
+        (r"math\.pr|math\.co|math\.lo", 6),
+        (r"probability theory|stochastic process|combinatorics|graph theory|mathematical logic|set theory|brownian motion|martingale|discrete mathematics", 4),
+        (r"概率论|随机过程|组合数学|图论|数理逻辑|集合论|离散数学|鞅论", 4),
+    ]),
+    ("03_MATH_数学/05_计算数学与最优化", "数学全系 / 计算数学与最优化", [
+        (r"math\.na|math\.oc", 6),
+        (r"numerical analysis|numerical methods|convex optimization|optimization|finite element|scientific computing|boyd.*convex", 4),
+        (r"数值分析|计算方法|凸优化|最优化|运筹学|有限元|科学计算", 4),
+    ]),
+
+    # 04 电气与系统科学
+    ("04_EESS_电气与系统科学/01_信号与图像处理_eess-sp-iv", "电气工程与系统科学 / 信号与图像处理", [
+        (r"eess\.sp|eess\.iv|eess\.as", 6),
+        (r"signal processing|image processing|wavelet|kalman filter|speech processing|digital signal|oppenheim|communication system", 4),
+        (r"信号处理|数字信号|图像处理|小波变换|卡尔曼滤波|通信原理|信号与系统", 4),
+    ]),
+    ("04_EESS_电气与系统科学/02_系统与控制_eess-sy", "电气工程与系统科学 / 系统与控制", [
+        (r"eess\.sy", 6),
+        (r"control theory|control systems|optimal control|robust control|pid control|robotics|state-space|lyapunov|feedback control", 4),
+        (r"控制理论|自动控制|现代控制|最优控制|鲁棒控制|机器人学|控制系统", 4),
+    ]),
+    ("04_EESS_电气与系统科学/03_数值仿真与MATLAB工程", "电气工程与系统科学 / 数值仿真与MATLAB工程", [
+        (r"matlab|simulink|comsol|ansys|abaqus|mathematical modeling", 4),
+        (r"matlab|simulink|数学建模|仿真工程", 4),
+    ]),
+
+    # 05 统计学
+    ("05_STAT_统计学/01_数理统计与概率模型_stat-th", "统计学全系 / 数理统计与概率模型", [
+        (r"stat\.th|stat\.me", 6),
+        (r"mathematical statistics|statistical inference|bayesian data analysis|bayesian statistics|time series|casella|berger|wasserman", 4),
+        (r"数理统计|统计推断|贝叶斯统计|时间序列|高等统计学", 4),
+    ]),
+    ("05_STAT_统计学/02_统计学习与数据分析_stat-ml-ap", "统计学全系 / 统计学习与数据分析", [
+        (r"stat\.ml|stat\.ap", 6),
+        (r"statistical learning|data analysis|data science|causal inference|econometrics|hastie|tibshirani|regression analysis", 4),
+        (r"统计学习|数据分析|因果推断|回归分析|数据科学", 4),
+    ]),
+
+    # 06 定量生物学
+    ("06_Q-BIO_定量生物学/01_计算生物与生物信息_q-bio", "定量生物学与生物医药 / 计算生物与生物信息", [
+        (r"q-bio", 6),
+        (r"bioinformatics|computational biology|genomics|proteomics|protein folding|alphafold|molecular biology|systems biology", 4),
+        (r"生物信息|计算生物|基因组|蛋白质|分子生物|系统生物", 4),
+    ]),
+    ("06_Q-BIO_定量生物学/02_神经科学与医学影像", "定量生物学与生物医药 / 神经科学与医学影像", [
+        (r"neuroscience|brain|fmri|medical imaging|computational neuroscience", 4),
+        (r"神经科学|脑科学|医学影像", 4),
+    ]),
+
+    # 07 量化金融
+    ("07_Q-FIN_量化金融/01_金融数学与量化交易_q-fin", "量化金融与金融工程 / 金融数学与量化交易", [
+        (r"q-fin", 6),
+        (r"quantitative finance|financial engineering|stochastic calculus.*finance|black-scholes|options.*futures|algorithmic trading|portfolio|hull.*options", 4),
+        (r"量化金融|金融工程|金融数学|期权|衍生品|量化交易|随机微积分.*金融", 4),
+    ]),
+
+    # 08 经济学
+    ("08_ECON_经济学/01_经济学与计量经济_econ", "经济学与计量经济 / 经济学与计量经济", [
+        (r"\becon\.", 6),
+        (r"microeconomics|macroeconomics|econometrics|game theory|mechanism design|economics|mankiw|varian|wooldridge", 4),
+        (r"微观经济|宏观经济|计量经济|博弈论|经济学原理|金融学", 4),
+    ]),
+
+    # 99 综合与科研专题
+    ("99_INTERDISCIPLINARY_综合与科研专题/01_科研方法论与学术写作", "综合与科研专题 / 科研方法论与学术写作", [
+        (r"academic writing|latex.*guide|research method|how to write.*paper", 4),
+        (r"学术写作|论文写作|科研方法|latex.*教程|文献综述", 4),
+    ]),
+]
+
+
+def _auto_classify_library_book(
+    filename: str,
+    file_path: Optional[Path] = None,
+    fallback_dir: str = "_00_待分拣收件箱",
+) -> Tuple[str, str, bool]:
+    """零成本本地自动识别书籍学科/书架（结合文件名 + PDF 元数据/首页标题），置信度不足时安全落回 fallback_dir。"""
+    raw_name = (filename or "").lower()
+    name_text = f"{raw_name} {re.sub(r'[_\\-]+', ' ', raw_name)}"
+    meta_text = ""
+
+    if file_path is not None and file_path.exists() and file_path.suffix.lower() == ".pdf":
+        try:
+            import fitz
+            try:
+                fitz.TOOLS.mupdf_display_errors(False)
+            except Exception:
+                pass
+            with _PYMUPDF_LOCK, fitz.open(str(file_path)) as doc:
+                md = doc.metadata or {}
+                parts = [md.get("title") or "", md.get("subject") or "", md.get("keywords") or ""]
+                if len(doc) > 0:
+                    try:
+                        first_page_txt = (doc[0].get_text("text") or "")[:600]
+                        parts.append(first_page_txt)
+                    except Exception:
+                        pass
+                meta_text = " ".join(p for p in parts if p).lower()
+        except Exception:
+            meta_text = ""
+
+    best_dir = ""
+    best_label = ""
+    best_score = 0
+
+    for rel_dir, label_zh, patterns in _LIBRARY_AUTO_CLASSIFY_RULES:
+        score = 0
+        for pat, weight in patterns:
+            if re.search(pat, name_text, re.IGNORECASE):
+                score += weight * 2
+            elif meta_text and re.search(pat, meta_text, re.IGNORECASE):
+                score += weight
+        if score > best_score:
+            best_score = score
+            best_dir = rel_dir
+            best_label = label_zh
+
+    if best_score >= 4 and best_dir:
+        return best_dir, best_label, True
+
+    fb = (fallback_dir or "_00_待分拣收件箱").strip() or "_00_待分拣收件箱"
+    fb_label = "待分拣收件箱" if fb == "_00_待分拣收件箱" else fb
+    return fb, fb_label, False
+
+
 @app.post("/api/library/upload")
 async def upload_library_book(
     file: UploadFile = File(...),
     target_dir: str = Form("_00_待分拣收件箱"),
+    auto_classify: bool = Form(False),
 ):
-    """直接上传书籍/资料到 0815/library/ 指定学科或子书架（零切片，内置 SHA-256 防重）"""
+    """直接上传书籍/资料到 0815/library/ 指定学科或子书架（支持自动识别分类 + 零切片 + 内置 SHA-256 防重）"""
     safe_name = Path(file.filename or "untitled").name
     if not safe_name:
         raise HTTPException(status_code=400, detail="缺少文件名")
     ext = Path(safe_name).suffix.lower()
 
-    dest_dir = _resolve_library_path(target_dir or "_00_待分拣收件箱", must_exist=False, allow_dir=True)
-    dest_dir.mkdir(parents=True, exist_ok=True)
+    initial_dir = _resolve_library_path(target_dir or "_00_待分拣收件箱", must_exist=False, allow_dir=True)
+    initial_dir.mkdir(parents=True, exist_ok=True)
 
-    temp_path = dest_dir / f".tmp_lib_upload_{uuid.uuid4().hex}{ext}"
+    temp_path = initial_dir / f".tmp_lib_upload_{uuid.uuid4().hex}{ext}"
     hasher = hashlib.sha256()
     uploaded_size = 0
     try:
@@ -2818,6 +3050,20 @@ async def upload_library_book(
 
     uploaded_sha256 = hasher.hexdigest()
 
+    auto_matched = False
+    resolved_label = target_dir or "待分拣收件箱"
+    if auto_classify:
+        chosen_rel, resolved_label, auto_matched = await asyncio.to_thread(
+            _auto_classify_library_book,
+            safe_name,
+            temp_path,
+            target_dir or "_00_待分拣收件箱",
+        )
+        dest_dir = _resolve_library_path(chosen_rel, must_exist=False, allow_dir=True)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+    else:
+        dest_dir = initial_dir
+
     # 同书架内 SHA-256 秒级防重
     for existing in dest_dir.iterdir():
         if existing == temp_path or not existing.is_file() or existing.name.startswith("."):
@@ -2829,10 +3075,12 @@ async def upload_library_book(
                 return {
                     "status": "duplicate",
                     "duplicate": True,
+                    "auto_classified": auto_matched,
+                    "target_label": resolved_label,
                     "filename": existing.name,
                     "rel_path": rel_existing,
                     "reader_key": f"lib:{rel_existing}",
-                    "message": f"该书架已存在完全相同的《{existing.name}》，已跳过重复上传。",
+                    "message": f"「{resolved_label}」已存在完全相同的《{existing.name}》，已跳过重复上传。",
                 }
         except OSError:
             continue
@@ -2851,14 +3099,24 @@ async def upload_library_book(
         shutil.move(str(temp_path), str(dest_path))
 
     rel_saved = dest_path.resolve().relative_to(LIBRARY_DIR.resolve()).as_posix()
+    if auto_classify:
+        msg = (
+            f"已自动归类至「{resolved_label}」：{dest_path.name}"
+            if auto_matched
+            else f"未识别出明确学科，已存入「{resolved_label}」：{dest_path.name}"
+        )
+    else:
+        msg = f"已存入藏书阁：{dest_path.name}"
     return {
         "status": "uploaded",
         "duplicate": False,
+        "auto_classified": auto_matched,
+        "target_label": resolved_label,
         "filename": dest_path.name,
         "rel_path": rel_saved,
         "reader_key": f"lib:{rel_saved}",
         "size_bytes": uploaded_size,
-        "message": f"已存入藏书阁：{dest_path.name}",
+        "message": msg,
     }
 
 
@@ -2919,11 +3177,12 @@ class LibraryImportFolderRequest(BaseModel):
     source_dir: str
     target_dir: str = "_00_待分拣收件箱"
     mode: str = "copy"  # "copy" | "move"
+    auto_classify: bool = False
 
 
 @app.post("/api/library/import_folder")
 async def import_library_folder(req: LibraryImportFolderRequest):
-    """普通用户一键导入本地文件夹到指定书架：支持复制导入 (copy) 或剪切移入 (move)，内置 SHA-256 防重。"""
+    """普通用户一键导入本地文件夹到指定书架：支持复制导入 (copy) 或剪切移入 (move)、自动识别学科分类，内置 SHA-256 防重。"""
     src_raw = (req.source_dir or "").strip()
     if not src_raw:
         raise HTTPException(status_code=400, detail="请填写要导入的本地文件夹路径")
@@ -2935,7 +3194,8 @@ async def import_library_folder(req: LibraryImportFolderRequest):
     if mode not in {"copy", "move"}:
         raise HTTPException(status_code=400, detail="mode 仅支持 copy（复制）或 move（剪切）")
 
-    dest_dir = _resolve_library_path(req.target_dir or "_00_待分拣收件箱", must_exist=False, allow_dir=True)
+    fallback_rel = (req.target_dir or "_00_待分拣收件箱").strip() or "_00_待分拣收件箱"
+    dest_dir = _resolve_library_path(fallback_rel, must_exist=False, allow_dir=True)
     dest_dir.mkdir(parents=True, exist_ok=True)
     lib_root = LIBRARY_DIR.resolve()
     if src_dir == dest_dir or lib_root in src_dir.parents or src_dir == lib_root:
@@ -2943,11 +3203,13 @@ async def import_library_folder(req: LibraryImportFolderRequest):
 
     schema = _load_library_schema()
     allowed_exts = {e.lower() for e in schema.get("supported_extensions", _LIBRARY_DEFAULT_EXTS)}
+    auto_classify = bool(req.auto_classify)
 
     def _run_import() -> Dict[str, Any]:
-        # 预建立目标书架现有文件的 (size -> set(sha256)) 索引用于秒级防重
+        # 预建立目标范围现有文件的 (size -> set(sha256)) 索引用于秒级防重
+        dedup_scope = lib_root if auto_classify else dest_dir
         existing_by_size: Dict[int, set] = {}
-        for f in dest_dir.rglob("*"):
+        for f in dedup_scope.rglob("*"):
             if f.is_file() and not f.name.startswith("."):
                 try:
                     existing_by_size.setdefault(f.stat().st_size, set())
@@ -2955,6 +3217,7 @@ async def import_library_folder(req: LibraryImportFolderRequest):
                     pass
 
         imported = 0
+        auto_classified_cnt = 0
         skipped_dup = 0
         errors = 0
 
@@ -2970,7 +3233,7 @@ async def import_library_folder(req: LibraryImportFolderRequest):
                 is_dup = False
                 if sz in existing_by_size:
                     if not existing_by_size[sz]:
-                        for ef in dest_dir.rglob("*"):
+                        for ef in dedup_scope.rglob("*"):
                             if ef.is_file() and not ef.name.startswith(".") and ef.stat().st_size == sz:
                                 existing_by_size[sz].add(_compute_file_sha256(ef))
                     f_hash = _compute_file_sha256(src_file)
@@ -2985,13 +3248,22 @@ async def import_library_folder(req: LibraryImportFolderRequest):
                     skipped_dup += 1
                     continue
 
-                dst_path = dest_dir / src_file.name
+                if auto_classify:
+                    chosen_rel, _, matched = _auto_classify_library_book(src_file.name, src_file, fallback_rel)
+                    file_dest_dir = _resolve_library_path(chosen_rel, must_exist=False, allow_dir=True)
+                    file_dest_dir.mkdir(parents=True, exist_ok=True)
+                    if matched:
+                        auto_classified_cnt += 1
+                else:
+                    file_dest_dir = dest_dir
+
+                dst_path = file_dest_dir / src_file.name
                 if dst_path.exists():
                     stem, suf = src_file.stem, src_file.suffix
                     idx = 2
-                    while (dest_dir / f"{stem} ({idx}){suf}").exists():
+                    while (file_dest_dir / f"{stem} ({idx}){suf}").exists():
                         idx += 1
-                    dst_path = dest_dir / f"{stem} ({idx}){suf}"
+                    dst_path = file_dest_dir / f"{stem} ({idx}){suf}"
 
                 if mode == "move":
                     shutil.move(str(src_file), str(dst_path))
@@ -3002,13 +3274,15 @@ async def import_library_folder(req: LibraryImportFolderRequest):
                 errors += 1
 
         action_zh = "剪切移入" if mode == "move" else "复制导入"
+        auto_note = f"（其中自动归类 {auto_classified_cnt} 册）" if auto_classify and imported else ""
         return {
             "status": "ok",
             "mode": mode,
             "imported": imported,
+            "auto_classified": auto_classified_cnt,
             "skipped_dup": skipped_dup,
             "errors": errors,
-            "message": f"已完成{action_zh}：新增 {imported} 册，跳过重复 {skipped_dup} 册" + (f"，失败 {errors} 册" if errors else "") + "。",
+            "message": f"已完成{action_zh}：新增 {imported} 册{auto_note}，跳过重复 {skipped_dup} 册" + (f"，失败 {errors} 册" if errors else "") + "。",
         }
 
     return await asyncio.to_thread(_run_import)

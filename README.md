@@ -131,7 +131,7 @@ Open your browser and visit **`http://127.0.0.1:8888`** (or **`http://localhost:
 
 ### 2. 真实网络下的高可用多源检索与天工雷达 (`online_paper_search_agent.py`, `cross_source_hybrid_retriever.py`)
 - **7+ 异构源并发 + 分级熔断**：并发检索 arXiv、OpenAlex、CrossRef、Semantic Scholar、DBLP、GitHub 与 Web，受统一时间预算约束；对 DBLP `202`、S2/arXiv `429`、瞬态 `502/503/504` 自动冷却或退避重试；
-- **天工雷达四级容灾**：`arXiv 每日 RSS → arXiv 查询 API → OpenAlex arXiv 源（Polite Pool）→ 本地磁盘快照`，周末休刊或代理限流时自动无缝切换；
+- **天工雷达四级容灾与双范围浏览**：`arXiv 每日 RSS → arXiv 查询 API → OpenAlex arXiv 源（Polite Pool）→ 本地磁盘快照`，周末休刊或代理限流时自动无缝切换；支持「本期新发 / 全部历史」范围切换与按页懒加载，状态栏按数据源准确区分公告批次与历史总库命中数；
 - **引文滚雪球 + 两级精排 + 降权去噪**：结合 `CitationSnowball` 沿引文图扩展相关工作、非同行评审自存档仓储降权（Zenodo/Figshare/OSF）、以及本地 `BGE-M3 + BGE-Reranker + MMR` 相关性与多样性联合排序。
 
 ### 3. 全格式文档直传解析与本地知识库治理 (`document_rag_engine.py`, `backend_api.py`)
@@ -147,6 +147,28 @@ Open your browser and visit **`http://127.0.0.1:8888`** (or **`http://localhost:
 - **连续滚动 + 续读进度 + `Ctrl+K` 书内检索 + 透明可选文本层**：PDF 原文支持无限制完整目录、多页连续纵向滚动与 `IntersectionObserver` 懒加载、按书自动记忆阅读页码（`读至 P.XX`）、`Ctrl+K` 书内极速关键词搜页直达（`/api/reader/search`），以及左右面板一键折叠与分隔条自由拖拽拉伸（双击/刷新恢复默认）；高清画布上方叠加逐行对齐的透明文本层（自动过滤 arXiv 左侧 90° 竖排边栏水印），划选任意段落原地弹出 **`🌐 翻译选中`** 浮动条（`/api/reader/translate` 中↔英切换、KaTeX 公式渲染、不打扰伴读历史）；
 - **多模态伴读助手与轻量随书状态（`ReaderState`）**：支持鼠标拉框高清截取模糊扫描件/复杂公式/图表、`Ctrl+V` 贴图、本地传图及离线 Whisper 语音提问；内置完整学术 Markdown/KaTeX 排版、按书持久化的伴读历史与 `📍 P.XX` 页码回跳、**实时章节路径锚点**、**跨章节 `INHERIT / SWITCH` 防串台**、以及 **`📌 记入本书状态`** 随书符号/要点记忆跨章自动注入；支持快速伴读 / 深度主模型切换与一键转入主画卷深研；
 - **可视化系统设置（仅限本机访问）**：右上角 `⚙️ 系统设置` 支持浏览器内直接修改 API Key / Base URL / 模型与本地权重路径并实时热重载，支持一键触发 `BGE-M3` 与 `BGE-Reranker` 本地模型下载。
+
+### 6. 多学科藏书阁与零切片资产管理 (`backend_api.py`, `document_asset_registry.py`, `static/js/library_controller.js`)
+- **九大 arXiv 学科架构 + 递归子目录自动识别**：首次启动自动依据 `library_schema_default.json` 创建九大学科与 40 个标准书架（及 `_00_待分拣收件箱`），前后端支持任意深度自定义子目录自动展开与统计；
+- **封面墙 / 列表双视图 + 磁盘缓存缩略图 + 搜索历史**：PDF 首页封面按需渲染并持久化缓存，60 册整行铺满分页（兼容 2~6 列宽屏），内置本地搜索历史下拉面板与一键清空；
+- **零 API 消耗自动归类 + SHA-256 防重**：支持单文件拖拽上传与本机文件夹批量导入（复制/剪切），可选「✨ 自动归类」结合文件名、arXiv 分类号与 PDF 元数据自动分拣至对应书架（无特征文档安全落回待分拣收件箱）；
+- **零切片浏览 + 按需入库联动**：日常浏览藏书阁零显存、零切片开销；点击「精读」或「主研」时通过 `document_asset_registry.py` 按 SHA-256 去重并按需完成向量切片入库，同时支持同标签页刷新状态持久化（新开标签页默认空对话/初始态，同页刷新保持在当前模块、会话、书目与页码）。
+
+---
+
+## 📌 设计落地与当前边界说明（2026-12-14 核验）
+
+为避免将历史审计/设计稿中的“目标设想”与“现有实现”混淆，下表按当前仓库源码逐项标明落地状态：
+
+| 核心设计项 | 当前状态 | 对应源码实现 |
+| :--- | :--- | :--- |
+| **更灵活的多动作任务理解与原话核验** | **已实现并接入主流程** | `intent_recognition_agent.py`（`task_segments` / `negative_constraints`）、`retrieval_planner.py`（`RetrievalPlannerAgent` + `TaskAlignment` 原话纠偏）、`master_agent_workflow.py`（`required_tasks` 覆盖检查） |
+| **共享池跨轮/跨角色持久化与会话隔离** | **已实现并接入主流程** | `session_manager.py`（按 `session_id` 严格隔离的持久化 `shared_pool`、`publish_turn_to_shared_pool`、`_prune_shared_pool`）、`backend_api.py` 与 `master_agent_workflow.py`（跨轮按需复用与缺口补查） |
+| **本地优先、在线按需与资产长期保留** | **已实现（检索层 + 书库层）** | `master_agent_workflow.py`（本地优先调度与 `selected_shared_item_ids` 复用）、`document_asset_registry.py`（SHA-256 资产注册表与按需切片入库）、`document_rag_engine.py`（TTL 与引用优先淘汰）、`backend_api.py`（藏书阁持久化与雷达快照容灾） |
+| **主体与任务分别演进 + 近期研究时间窗** | **已实现并接入主流程** | `intent_recognition_agent.py`（`subject_action` / `subject_entity` 与 `task_segments` 分离）、`subject_memory.py`（`transition_subject_state`）、`online_paper_search_agent.py`（`date_bounds` / `min_year` 动态时间窗过滤） |
+| **主研成稿与辩证审校闭环 + 引用纠偏** | **已实现并接入主流程** | `master_agent_workflow.py`（主研初稿 + 辩证质询 `dialectical_notes` + 缺口定向补查 + 增量追加）、`retrieval_planner.py`（`finalize_answer_markdown` 零成本引用纠偏重排）、`static/js/reader_controller.js`（多模态框选精读与随书 `ReaderState`） |
+| **多用户登录隔离与公网鉴权部署** | **后续规划（当前定位单机工作台）** | 目前默认面向本机/受控内网单用户科研使用，多用户隔离与外部鉴权计划在后续版本单独实现 |
+| **公开基准评测集与量化对比报告** | **持续补齐中** | 目前已有 20+ 确定性单元/契约测试（`tests/`），端到端大规模人工/公开 benchmark 对比跑分尚待补充 |
 
 ---
 

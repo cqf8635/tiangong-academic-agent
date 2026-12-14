@@ -57,6 +57,8 @@ class TianGongRadarController {
     this.selectPageSize = document.getElementById("radar-page-size");
     this.autoIngestCheckbox = document.getElementById("radar-auto-ingest");
     this.radioSorts = document.getElementsByName("radar-sort");
+    this.radioBrowseScopes = document.getElementsByName("radar-browse-scope");
+    this.browseScope = "latest";
 
     // 状态与分布容器
     this.activeMajorLabel = document.getElementById("radar-active-major-label");
@@ -100,6 +102,17 @@ class TianGongRadarController {
       this.radioSorts.forEach((r) => {
         r.addEventListener("change", (e) => {
           this.sortBy = e.target.value;
+          this.currentPage = 1;
+          this.doSearch();
+        });
+      });
+    }
+
+    // 收录范围单选（本期新发 / 全部历史）
+    if (this.radioBrowseScopes) {
+      this.radioBrowseScopes.forEach((r) => {
+        r.addEventListener("change", (e) => {
+          this.browseScope = e.target.value || "latest";
           this.currentPage = 1;
           this.doSearch();
         });
@@ -378,6 +391,7 @@ class TianGongRadarController {
       sub_categories: this.selectedSubCategories,
       search_in: this.searchIn,
       sort_by: this.sortBy,
+      browse_scope: this.browseScope || "latest",
       start: (this.currentPage - 1) * this.pageSize,
       max_results: this.pageSize,
     };
@@ -415,7 +429,17 @@ class TianGongRadarController {
       if (radarData.is_cached_snapshot) {
         this.statusText.textContent = `「🍃 经卷容灾快照 · 当前处于无缝离线快照模式 (本卷共 ${currentBatchCount} 篇)」`;
       } else if (totalCount > 0) {
-        this.statusText.textContent = `「星津澄澈 · 历史卷册总库共 ${totalCount.toLocaleString()} 卷，当前展阅第 ${startIdx} ~ ${endIdx} 篇 (本卷共 ${currentBatchCount} 篇)」`;
+        const scope = radarData.total_results_scope || '';
+        if (scope === 'announcement_batch') {
+          const batchDesc = radarData.feed_limit_reached
+            ? `arXiv 本期新发公告（已达单次拉取上限 ${totalCount.toLocaleString()} 篇）`
+            : `arXiv 本期新发公告共 ${totalCount.toLocaleString()} 篇`;
+          this.statusText.textContent = `「星津澄澈 · ${batchDesc}，当前展阅第 ${startIdx} ~ ${endIdx} 篇」`;
+        } else if (scope === 'openalex_arxiv_fallback') {
+          this.statusText.textContent = `「星津澄澈 · OpenAlex / arXiv 总库命中 ${totalCount.toLocaleString()} 篇，当前展阅第 ${startIdx} ~ ${endIdx} 篇」`;
+        } else {
+          this.statusText.textContent = `「星津澄澈 · arXiv 历史总库命中 ${totalCount.toLocaleString()} 篇，当前展阅第 ${startIdx} ~ ${endIdx} 篇」`;
+        }
       } else {
         this.statusText.textContent = "「星津微茫 · 暂无匹配卷册」";
       }
@@ -430,10 +454,10 @@ class TianGongRadarController {
     // 渲染论文卡片列表
     this.renderPaperCards(radarData.papers || []);
 
-    // 更新翻卷状态
+    // 更新翻卷状态（服务端按页懒加载，只渲染当前页卡片与页码文本，总页数再大也不会卡顿）
     const maxPages = Math.ceil(totalCount / this.pageSize) || 1;
     if (this.pageIndicator) {
-      this.pageIndicator.textContent = `第 ${this.currentPage} / ${maxPages} 卷`;
+      this.pageIndicator.textContent = `第 ${this.currentPage.toLocaleString()} / ${maxPages.toLocaleString()} 卷`;
     }
     if (this.btnPrev) {
       this.btnPrev.disabled = this.currentPage <= 1;

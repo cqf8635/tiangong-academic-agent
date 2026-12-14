@@ -19,11 +19,15 @@
   const btnRefresh = document.getElementById('btn-library-refresh');
   const breadcrumbEl = document.getElementById('library-breadcrumb');
   const totalBadgeEl = document.getElementById('library-total-badge');
+  const searchWrap = document.getElementById('library-search-wrap');
   const searchInput = document.getElementById('library-search-input');
+  const searchClearBtn = document.getElementById('library-search-clear');
+  const searchHistoryEl = document.getElementById('library-search-history');
   const extFilter = document.getElementById('library-ext-filter');
   const sortSelect = document.getElementById('library-sort-select');
   const btnViewGrid = document.getElementById('btn-library-view-grid');
   const btnViewList = document.getElementById('btn-library-view-list');
+  const autoClassifyCheckbox = document.getElementById('library-auto-classify');
   const btnUpload = document.getElementById('btn-library-upload');
   const uploadInput = document.getElementById('library-upload-input');
   const btnImportToggle = document.getElementById('btn-library-import-toggle');
@@ -52,7 +56,7 @@
     viewMode: 'grid', // 'grid' (书籍封面墙) | 'list'
     lastBooks: [],
     page: 1,
-    pageSize: 40,
+    pageSize: 60, // 2/3/4/5/6 列的最小公倍数，保证非末页封面墙始终铺满整行
     totalPages: 1,
     totalBooks: 0,
     loadedOnce: false,
@@ -97,6 +101,14 @@
       }
     }
   } catch (_) {}
+
+  function syncAutoClassifyDefaultForDir(dir) {
+    if (!autoClassifyCheckbox) return;
+    // 在「全部藏书」或「待分拣收件箱」时默认勾选自动归类；点进具体书架时默认关闭（存入当前书架），用户仍可随时手动切换
+    const isRootOrInbox = !dir || dir === 'ALL' || dir === '_00_待分拣收件箱';
+    autoClassifyCheckbox.checked = isRootOrInbox;
+  }
+  syncAutoClassifyDefaultForDir(state.selectedDir);
 
   const escapeHtml = window.YunshanShared.escapeHtml;
   const renderMathText = (value) => window.YunshanShared.math.renderText(value || '');
@@ -248,6 +260,7 @@
         state.selectedDir = selectedDir;
         state.selectedLabel = btn.getAttribute('data-label') || '全部藏书';
         state.page = 1;
+        syncAutoClassifyDefaultForDir(selectedDir);
         saveLibrarySessionState();
         renderTree();
         loadBooks();
@@ -478,22 +491,34 @@
     const files = Array.from(fileList || []);
     if (!files.length) return;
     const targetDir = state.selectedDir === 'ALL' ? '_00_待分拣收件箱' : state.selectedDir;
+    const autoClassify = Boolean(autoClassifyCheckbox && autoClassifyCheckbox.checked);
     let okCount = 0;
+    let autoCount = 0;
     let dupCount = 0;
     let failCount = 0;
+    let lastSingleMsg = '';
 
     for (let i = 0; i < files.length; i += 1) {
       const f = files[i];
-      showStatus(`⏳ 正在上传 (${i + 1}/${files.length})：${f.name} → ${state.selectedDir === 'ALL' ? '待分拣收件箱' : state.selectedLabel}`);
+      const destHint = autoClassify
+        ? '自动识别学科书架'
+        : (state.selectedDir === 'ALL' ? '待分拣收件箱' : state.selectedLabel);
+      showStatus(`⏳ 正在上传 (${i + 1}/${files.length})：${f.name} → ${destHint}`);
       const fd = new FormData();
       fd.append('file', f);
       fd.append('target_dir', targetDir);
+      fd.append('auto_classify', autoClassify ? 'true' : 'false');
       try {
         const resp = await fetch('/api/library/upload', { method: 'POST', body: fd });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || '上传失败');
-        if (data.duplicate) dupCount += 1;
-        else okCount += 1;
+        lastSingleMsg = data.message || '';
+        if (data.duplicate) {
+          dupCount += 1;
+        } else {
+          okCount += 1;
+          if (data.auto_classified) autoCount += 1;
+        }
       } catch (err) {
         failCount += 1;
         showStatus(`上传失败 (${f.name})：${err.message}`, true);
@@ -501,10 +526,16 @@
     }
 
     if (failCount === 0) {
-      const parts = [];
-      if (okCount > 0) parts.push(`成功存入 ${okCount} 册`);
-      if (dupCount > 0) parts.push(`跳过重复 ${dupCount} 册`);
-      showStatus(`✅ 上传完成：${parts.join('，')}。`);
+      if (files.length === 1 && lastSingleMsg) {
+        showStatus(`✅ ${lastSingleMsg}`);
+      } else {
+        const parts = [];
+        if (okCount > 0) {
+          parts.push(autoClassify ? `成功存入 ${okCount} 册（自动归类 ${autoCount} 册）` : `成功存入 ${okCount} 册`);
+        }
+        if (dupCount > 0) parts.push(`跳过重复 ${dupCount} 册`);
+        showStatus(`✅ 上传完成：${parts.join('，')}。`);
+      }
     }
     await refreshAll();
   }
@@ -558,15 +589,16 @@
       }
       const mode = importModeSelect ? importModeSelect.value : 'copy';
       const targetDir = state.selectedDir === 'ALL' ? '_00_待分拣收件箱' : state.selectedDir;
+      const autoClassify = Boolean(autoClassifyCheckbox && autoClassifyCheckbox.checked);
       const oldText = btnImportRun.textContent;
       btnImportRun.disabled = true;
       btnImportRun.textContent = '⏳ 导入中...';
-      showStatus(`⏳ 正在从 ${sourceDir} ${mode === 'move' ? '剪切移入' : '复制导入'}到当前书架（自动 SHA-256 防重）...`);
+      showStatus(`⏳ 正在从 ${sourceDir} ${mode === 'move' ? '剪切移入' : '复制导入'}${autoClassify ? '并自动归类' : '到当前书架'}（自动 SHA-256 防重）...`);
       try {
         const resp = await fetch('/api/library/import_folder', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source_dir: sourceDir, target_dir: targetDir, mode }),
+          body: JSON.stringify({ source_dir: sourceDir, target_dir: targetDir, mode, auto_classify: autoClassify }),
         });
         const data = await resp.json();
         if (!resp.ok) throw new Error(data.detail || '导入失败');
@@ -586,8 +618,73 @@
     btnRefresh.addEventListener('click', () => refreshAll());
   }
 
+  const SEARCH_HIST_KEY = 'zhuzhi_library_search_history';
+  const MAX_SEARCH_HIST = 15;
+
+  function loadSearchHistory() {
+    try {
+      const raw = localStorage.getItem(SEARCH_HIST_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((s) => typeof s === 'string' && s.trim()) : [];
+    } catch (_) {
+      return [];
+    }
+  }
+
+  function saveSearchHistory(list) {
+    try {
+      localStorage.setItem(SEARCH_HIST_KEY, JSON.stringify(list.slice(0, MAX_SEARCH_HIST)));
+    } catch (_) {}
+  }
+
+  function recordSearchTerm(term) {
+    const t = String(term || '').trim();
+    if (!t) return;
+    const list = loadSearchHistory().filter((item) => item.toLowerCase() !== t.toLowerCase());
+    list.unshift(t);
+    saveSearchHistory(list);
+  }
+
+  function updateSearchClearBtn() {
+    if (!searchClearBtn || !searchInput) return;
+    searchClearBtn.classList.toggle('show', searchInput.value.trim().length > 0);
+  }
+
+  function hideSearchHistory() {
+    if (searchHistoryEl) searchHistoryEl.classList.remove('show');
+  }
+
+  function renderSearchHistory(filterText = '') {
+    if (!searchHistoryEl) return;
+    const f = String(filterText || '').trim().toLowerCase();
+    const list = loadSearchHistory().filter((item) => !f || item.toLowerCase().includes(f));
+    if (!list.length) {
+      hideSearchHistory();
+      return;
+    }
+    searchHistoryEl.innerHTML = `
+      <div class="library-search-history-head">
+        <span>最近搜索</span>
+        <button type="button" class="library-search-history-clear" data-action="clear-all">清空</button>
+      </div>
+      ${list.map((term) => `
+        <div class="library-search-history-item" data-term="${escapeHtml(term)}">
+          <span class="library-search-history-term" title="${escapeHtml(term)}">🕒 ${escapeHtml(term)}</span>
+          <button type="button" class="library-search-history-del" data-del="${escapeHtml(term)}" title="删除此条">×</button>
+        </div>
+      `).join('')}
+    `;
+    searchHistoryEl.classList.add('show');
+  }
+
   if (searchInput) {
+    updateSearchClearBtn();
+    searchInput.addEventListener('focus', () => {
+      renderSearchHistory(searchInput.value);
+    });
     searchInput.addEventListener('input', () => {
+      updateSearchClearBtn();
+      renderSearchHistory(searchInput.value);
       if (state.searchTimer) clearTimeout(state.searchTimer);
       state.searchTimer = setTimeout(() => {
         state.q = searchInput.value.trim();
@@ -595,7 +692,75 @@
         loadBooks();
       }, 220);
     });
+    searchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        if (state.searchTimer) clearTimeout(state.searchTimer);
+        state.q = searchInput.value.trim();
+        if (state.q) recordSearchTerm(state.q);
+        state.page = 1;
+        hideSearchHistory();
+        loadBooks();
+      } else if (e.key === 'Escape') {
+        hideSearchHistory();
+      }
+    });
+    searchInput.addEventListener('blur', () => {
+      const val = searchInput.value.trim();
+      if (val) recordSearchTerm(val);
+    });
   }
+
+  if (searchClearBtn && searchInput) {
+    searchClearBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      state.q = '';
+      state.page = 1;
+      updateSearchClearBtn();
+      loadBooks();
+      searchInput.focus();
+      renderSearchHistory('');
+    });
+  }
+
+  if (searchHistoryEl && searchInput) {
+    searchHistoryEl.addEventListener('mousedown', (e) => {
+      // 阻止输入框先失焦导致点击失效
+      e.preventDefault();
+    });
+    searchHistoryEl.addEventListener('click', (e) => {
+      const clearBtn = e.target.closest('[data-action="clear-all"]');
+      if (clearBtn) {
+        saveSearchHistory([]);
+        hideSearchHistory();
+        return;
+      }
+      const delBtn = e.target.closest('[data-del]');
+      if (delBtn) {
+        const targetTerm = delBtn.getAttribute('data-del');
+        const next = loadSearchHistory().filter((item) => item !== targetTerm);
+        saveSearchHistory(next);
+        renderSearchHistory(searchInput.value);
+        return;
+      }
+      const row = e.target.closest('.library-search-history-item');
+      if (row) {
+        const term = row.getAttribute('data-term') || '';
+        searchInput.value = term;
+        state.q = term;
+        state.page = 1;
+        recordSearchTerm(term);
+        updateSearchClearBtn();
+        hideSearchHistory();
+        loadBooks();
+      }
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    if (searchWrap && !searchWrap.contains(e.target)) {
+      hideSearchHistory();
+    }
+  });
 
   if (extFilter) {
     extFilter.addEventListener('change', () => {
@@ -665,15 +830,23 @@
     return origOpenLibrary();
   };
 
-  // 页面刷新时恢复当前标签页所在模块
-  try {
-    const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY);
-    if (savedTab === 'radar' && tabRadar) {
-      tabRadar.click();
-    } else if (savedTab === 'reader' && tabReader) {
-      tabReader.click();
-    } else if (savedTab === 'library') {
-      tabLibrary.click();
-    }
-  } catch (_) {}
+  // 页面刷新时恢复当前标签页所在模块（等待 DOMContentLoaded 确保天工雷达等延迟初始化的控制器已绑定事件）
+  function restoreSavedTab() {
+    try {
+      const savedTab = sessionStorage.getItem(TAB_STORAGE_KEY);
+      if (savedTab === 'radar' && tabRadar) {
+        tabRadar.click();
+      } else if (savedTab === 'reader' && tabReader) {
+        tabReader.click();
+      } else if (savedTab === 'library') {
+        tabLibrary.click();
+      }
+    } catch (_) {}
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(restoreSavedTab, 0));
+  } else {
+    setTimeout(restoreSavedTab, 0);
+  }
 })();
