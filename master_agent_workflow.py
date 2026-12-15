@@ -623,7 +623,11 @@ def intent_routing_node(state: MasterAgentState) -> Dict[str, Any]:
                         english_query=en_q or None,
                     )
 
-                probe_results = [_execute_single_probe(task_info) for task_info in probe_tasks]
+                if len(probe_tasks) > 1:
+                    with ThreadPoolExecutor(max_workers=min(4, len(probe_tasks))) as probe_pool:
+                        probe_results = list(probe_pool.map(_execute_single_probe, probe_tasks))
+                else:
+                    probe_results = [_execute_single_probe(task_info) for task_info in probe_tasks]
 
                 for chunks in probe_results:
                     all_raw_chunks.extend(chunks)

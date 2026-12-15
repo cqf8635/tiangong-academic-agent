@@ -255,6 +255,7 @@ class UniversalDocumentParser:
             cand = s[second_last:].strip()
             if len(cand) <= max_chars:
                 return cand
+        return ""
     @classmethod
     def _split_into_semantic_paragraphs(cls, text: str) -> List[str]:
         """按自然段与标题行拆解，确保每个标题单独成段，支持单换行与双换行排版 (零硬编码)"""
@@ -669,35 +670,37 @@ class UniversalDocumentParser:
 
     @classmethod
     def parse_epub(cls, file_path: Path) -> List[DocumentChunk]:
-        """EPUB 电子书专著解析器 (标准库 zipfile 解包，0 额外依赖)"""
+        """EPUB 电子书专著解析器 (标准库 zipfile 解包 + 语义分块，不静默截断长章节)"""
         import zipfile
-        import re
+        import hashlib
         chunks = []
-        doc_id = str(uuid.uuid4())[:8]
+        doc_id = hashlib.md5(file_path.name.encode("utf-8")).hexdigest()[:8]
         try:
             with zipfile.ZipFile(file_path, "r") as z:
-                # 提取所有包含正文的 HTML / XHTML 文件
                 html_files = [n for n in z.namelist() if n.lower().endswith((".html", ".xhtml", ".htm"))]
                 chapter_idx = 1
                 for hf in sorted(html_files):
                     raw_bytes = z.read(hf)
                     raw_text = raw_bytes.decode("utf-8", errors="ignore")
-                    # 清洗 HTML 标签，保留纯净文本
                     clean_text = re.sub(r"<[^>]+>", " ", raw_text)
                     clean_text = re.sub(r"\s+", " ", clean_text).strip()
                     if len(clean_text) > 40:
-                        chunk_id = f"{file_path.stem}_epub_c{chapter_idx}"
-                        chunks.append(
-                            DocumentChunk(
-                                doc_id=doc_id,
-                                doc_name=file_path.name,
-                                doc_type="epub",
-                                page_or_slide=chapter_idx,
-                                section=f"Chapter {chapter_idx}",
-                                chunk_id=chunk_id,
-                                text=clean_text[:3000],
+                        sub_texts = cls._split_into_chunks(clean_text, max_chars=900) if hasattr(cls, "_split_into_chunks") else [clean_text[i:i+900] for i in range(0, len(clean_text), 900)]
+                        for sub_idx, seg in enumerate(sub_texts, 1):
+                            if not seg.strip():
+                                continue
+                            chunk_id = f"{file_path.stem}_epub_c{chapter_idx}_p{sub_idx}"
+                            chunks.append(
+                                DocumentChunk(
+                                    doc_id=doc_id,
+                                    doc_name=file_path.name,
+                                    doc_type="epub",
+                                    page_or_slide=chapter_idx,
+                                    section=f"Chapter {chapter_idx}",
+                                    chunk_id=chunk_id,
+                                    text=seg.strip(),
+                                )
                             )
-                        )
                         chapter_idx += 1
         except Exception as e:
             print(f"⚠️ [DocumentParser] EPUB 解析异常: {e}")
@@ -976,6 +979,28 @@ class UniversalDocumentRAGEngine:
 
         print(f"✅ [Ingest] 成功入库: {path.name} ({len(chunks)} 个切片已就绪，已关联学科标签)")
         return len(chunks)
+
+    def get_ingested_manifest(self) -> Dict[str, Any]:
+        """返回已入库向量索引的学术文档清单（供 MCP knowledge://manifest 等只读接口使用）"""
+        docs: Dict[str, Dict[str, Any]] = {}
+        try:
+            res = self.collection.get(include=["metadatas"])
+            for meta in (res.get("metadatas") or []):
+                if not isinstance(meta, dict):
+                    continue
+                name = str(meta.get("doc_name") or "").strip()
+                if not name:
+                    continue
+                entry = docs.setdefault(name, {
+                    "doc_name": name,
+                    "doc_type": meta.get("doc_type") or "unknown",
+                    "chunks": 0,
+                })
+                entry["chunks"] += 1
+        except Exception as e:
+            return {"total_documents": 0, "documents": [], "error": str(e)}
+        doc_list = sorted(docs.values(), key=lambda x: x["doc_name"])
+        return {"total_documents": len(doc_list), "documents": doc_list}
 
     def get_document_chunk_count(self, doc_name: str) -> int:
         """返回指定文献名当前存在的向量切片数，用于兼容登记前的旧文档。"""

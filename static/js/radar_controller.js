@@ -650,39 +650,45 @@ class TianGongRadarController {
         if (fullParsed && fullParsed.version >= 4 && fullParsed.full_text_zh) cachedFull = fullParsed;
       } catch (e) {}
 
+      const escapeHtml = (value) => String(value || "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+      const safePaperId = escapeHtml(paper.paper_id);
+      const safePdfUrl = /^https?:\/\//i.test(String(paper.pdf_url || "")) ? escapeHtml(paper.pdf_url) : `https://arxiv.org/pdf/${encodeURIComponent(paper.paper_id || "")}`;
+
       card.innerHTML = `
         <div class="radar-card-header-row">
-          <span class="paper-id-tag">arXiv:${paper.paper_id}</span>
-          <span class="paper-date-tag" title="arXiv 今日全网公开上线批次 (作者封稿于 ${publishedDate})">${dateLabel}</span>
+          <span class="paper-id-tag">arXiv:${safePaperId}</span>
+          <span class="paper-date-tag" title="arXiv 今日全网公开上线批次 (作者封稿于 ${escapeHtml(publishedDate)})">${escapeHtml(dateLabel)}</span>
           ${catTags}
         </div>
-        <h3 class="radar-paper-title">${cleanedTitle}</h3>
-        <div class="radar-paper-authors">👤 著撰：${authorsStr}</div>
+        <h3 class="radar-paper-title">${escapeHtml(cleanedTitle)}</h3>
+        <div class="radar-paper-authors">👤 著撰：${escapeHtml(authorsStr)}</div>
         <div class="radar-ai-summary-box">
           <div class="summary-meta-header">
-            <span class="summary-badge-sub">🎋 ${catZh ? catZh + " · " : ""}${primaryCat}</span>
-            <button class="btn-paper-translate ${cachedSummary ? 'cached' : ''}" id="btn-summary-trans-${paper.paper_id}" title="按需生成中文摘要与核心解读">
+            <span class="summary-badge-sub">🎋 ${catZh ? escapeHtml(catZh) + " · " : ""}${escapeHtml(primaryCat)}</span>
+            <button class="btn-paper-translate ${cachedSummary ? 'cached' : ''}" id="btn-summary-trans-${safePaperId}" title="按需生成中文摘要与核心解读">
               ${cachedSummary ? '📜 查看 AI 精译' : '✨ AI 摘要与精译'}
             </button>
           </div>
           <div class="summary-thesis-content">
-            <strong>🎯 核心解读：</strong> <span>“${coreThesis}”</span>
+            <strong>🎯 核心解读：</strong> <span>“${escapeHtml(coreThesis)}”</span>
           </div>
-          <div class="summary-zh-box" id="summary-trans-box-${paper.paper_id}" aria-live="polite" style="display:none;"></div>
+          <div class="summary-zh-box" id="summary-trans-box-${safePaperId}" aria-live="polite" style="display:none;"></div>
         </div>
-        <p class="radar-paper-abstract" id="abs-${paper.paper_id}">
-          <strong class="abs-prefix">【论文摘要 · 英文原文】：</strong>${cleanedSummary}
+        <p class="radar-paper-abstract" id="abs-${safePaperId}">
+          <strong class="abs-prefix">【论文摘要 · 英文原文】：</strong>${escapeHtml(cleanedSummary)}
         </p>
-        <div class="summary-zh-box full-paper-zh-box" id="full-trans-box-${paper.paper_id}" aria-live="polite" style="display:none;"></div>
+        <div class="summary-zh-box full-paper-zh-box" id="full-trans-box-${safePaperId}" aria-live="polite" style="display:none;"></div>
         <div class="radar-paper-actions">
-          <button class="btn-paper-action full-trans ${cachedFull ? 'cached' : ''}" id="btn-full-trans-${paper.paper_id}" title="按需翻译整篇论文">
+          <button class="btn-paper-action full-trans ${cachedFull ? 'cached' : ''}" id="btn-full-trans-${safePaperId}" title="按需翻译整篇论文">
             ${cachedFull ? '🇨🇳 查看中文全文' : '🇨🇳 翻译全文'}
           </button>
-          <button class="btn-paper-action" id="btn-toggle-abs-${paper.paper_id}">📖 展开英文摘要</button>
-          <a href="https://arxiv.org/abs/${paper.paper_id}" target="_blank" class="btn-paper-action">🔗 arXiv 原文</a>
-          <a href="${paper.pdf_url}" target="_blank" class="btn-paper-action">📄 研读经卷 (PDF)</a>
-          <button class="btn-paper-action gold" id="btn-ingest-${paper.paper_id}">📥 藏之石渠 (入书阁)</button>
-          <button class="btn-paper-action highlight" id="btn-discuss-${paper.paper_id}">🔬 兰台问道 (召羽若研讨)</button>
+          <button class="btn-paper-action" id="btn-toggle-abs-${safePaperId}">📖 展开英文摘要</button>
+          <a href="https://arxiv.org/abs/${encodeURIComponent(paper.paper_id || "")}" target="_blank" rel="noopener noreferrer" class="btn-paper-action">🔗 arXiv 原文</a>
+          <a href="${safePdfUrl}" target="_blank" rel="noopener noreferrer" class="btn-paper-action">📄 研读经卷 (PDF)</a>
+          <button class="btn-paper-action gold" id="btn-ingest-${safePaperId}">📥 藏之石渠 (入书阁)</button>
+          <button class="btn-paper-action highlight" id="btn-discuss-${safePaperId}">🔬 兰台问道 (召羽若研讨)</button>
         </div>
       `;
 
@@ -691,9 +697,6 @@ class TianGongRadarController {
       // AI 摘要与精译：保留原有能力，只在用户点击后生成/展开
       const btnSummaryTrans = document.getElementById(`btn-summary-trans-${paper.paper_id}`);
       const summaryTransBox = document.getElementById(`summary-trans-box-${paper.paper_id}`);
-      const escapeHtml = (value) => String(value || "")
-        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        .replace(/\"/g, "&quot;").replace(/'/g, "&#039;");
       const renderSummaryData = (data) => {
         const titleZh = escapeHtml((data.title_zh || "").replace(/\\\\/g, "\\"));
         const thesisZh = escapeHtml((data.thesis_zh || "").replace(/\\\\/g, "\\"));

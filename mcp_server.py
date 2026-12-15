@@ -469,5 +469,6 @@ def formula_derivation_prompt(target_formula: str, physical_domain: str) -> str:
 
 
 if __name__ == "__main__":
-    print("🚀 [MCP Server] 正在启动科研多智能体 MCP 服务 (基于 stdio 协议)...")
+    import sys as _sys
+    print("🚀 [MCP Server] 正在启动科研多智能体 MCP 服务 (基于 stdio 协议)...", file=_sys.stderr)
     mcp.run()

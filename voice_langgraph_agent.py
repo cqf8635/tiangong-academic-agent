@@ -23,6 +23,7 @@ Architecture:
 from __future__ import annotations
 
 import argparse
+import re
 import math
 import threading
 import struct
@@ -454,18 +455,17 @@ def clean_and_format_node(state: VoiceAgentState) -> Dict[str, Any]:
     # 2. 文本格式规整
     cleaned = raw_text.strip(" ,，。？！")
 
-    # 3. 语音控制指令检测：完全由大模型语义识别 (voice_system_control)，零关键词硬编码
-    try:
-        from intent_recognition_agent import IntentRecognitionAgent
-        intent_agent = IntentRecognitionAgent()
-        decision = intent_agent.parse_intent(cleaned)
-        if getattr(decision, "control_action", None) in {"stop_recording", "pause_recording"}:
-            return {
-                "final_text": cleaned,
-                "status": "shutdown",
-            }
-    except Exception:
-        pass
+    # 3. 语音控制指令检测：本地零耗时精确匹配短语音控制口令，避免会议录音每说一句都调用一次网络 LLM
+    norm_cmd = re.sub(r"[\s,，。？！!?.]+", "", cleaned.lower())
+    stop_phrases = {
+        "停止录音", "结束录音", "关闭录音", "暂停录音", "停止会议录音", "结束会议录音",
+        "stoprecording", "pauserecording", "endrecording",
+    }
+    if norm_cmd in stop_phrases:
+        return {
+            "final_text": cleaned,
+            "status": "shutdown",
+        }
 
     return {
         "final_text": cleaned,

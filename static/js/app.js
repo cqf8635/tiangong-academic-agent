@@ -1557,7 +1557,7 @@ document.addEventListener('DOMContentLoaded', () => {
       // 空白页首次发送由 /api/chat 建立会话，后续追问沿用返回的 ID。
       if (data.session_id) {
         currentSessionId = data.session_id;
-        localStorage.setItem('antigravity_active_session', currentSessionId);
+        sessionStorage.setItem('antigravity_active_session', currentSessionId);
       }
 
       // 拓扑图执行节点根据后端实际执行情况精确高亮
@@ -2494,7 +2494,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const bg = isSuccess ? '#184c43' : (isError ? '#8b2622' : '#253935');
     const border = isSuccess ? 'rgba(44,111,99,0.5)' : (isError ? 'rgba(182,76,72,0.5)' : 'rgba(179,120,48,0.4)');
     toast.style.cssText = `background:${bg};color:#ffffff;padding:10px 18px;border-radius:8px;font-size:13px;line-height:1.5;box-shadow:0 8px 24px rgba(0,0,0,0.22);border:1px solid ${border};display:flex;align-items:center;gap:8px;opacity:0;transform:translateY(12px);transition:all 0.3s cubic-bezier(0.16,1,0.3,1);pointer-events:auto;max-width:380px;font-family:system-ui,-apple-system,sans-serif;`;
-    toast.innerHTML = `<span>${msg}</span>`;
+    const toastSpan = document.createElement('span');
+    toastSpan.textContent = String(msg || '');
+    toast.appendChild(toastSpan);
     container.appendChild(toast);
     requestAnimationFrame(() => {
       toast.style.opacity = '1';
@@ -2548,7 +2550,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // $...$ delimiters. Wrap complete balanced TeX atoms only in plain-text
   // spans; leave existing formulas and code untouched.
   function wrapUndelimitedTexAtoms(text) {
-    const protectedParts = String(text || '').split(/(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\]|(?<!\\)\$[^$\n]+?\$)/g);
+    const protectedParts = String(text || '').split(/(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$[^$\n]+?\$)/g);
     const renderPlain = (plain) => {
       let source = plain.replace(/\\\\(?=[A-Za-z{}])/g, '\\').replace(/\\(?:displaystyle|textstyle|scriptstyle|left|right)\b\s*/g, '');
       const symbols = {
@@ -2611,7 +2613,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (window.YunshanShared?.math?.normalizeBareTex) {
       return window.YunshanShared.math.normalizeBareTex(text);
     }
-    const protectedParts = String(text || '').split(/(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\]|(?<!\\)\$[^$\n]+?\$)/g);
+    const protectedParts = String(text || '').split(/(```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$[^$\n]+?\$)/g);
     const symbols = {
       bullet: '•', times: '×', cdot: '·', pm: '±', mp: '∓', le: '≤', leq: '≤',
       ge: '≥', geq: '≥', neq: '≠', ne: '≠', approx: '≈', equiv: '≡', propto: '∝',
@@ -4132,7 +4134,7 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       window.mermaid.initialize({
         startOnLoad: false,
-        securityLevel: 'loose',
+        securityLevel: 'strict',
         theme: 'base',
         flowchart: {
           htmlLabels: true,

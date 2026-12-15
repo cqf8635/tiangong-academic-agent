@@ -637,12 +637,15 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
 
     attached_evidence: List[Dict[str, Any]] = []
     if req.attached_doc:
-        active_doc = req.attached_doc
+        active_doc = Path(req.attached_doc).name
         SessionManager.set_active_doc(session_id, active_doc)
         MAX_ATTACHED_DOC_CHARS = 120000
-        doc_path = UPLOAD_DIR / req.attached_doc
+        try:
+            doc_path = _resolve_upload_doc(active_doc)
+        except HTTPException:
+            doc_path = None
         parsed_chunks = []
-        if doc_path.exists() and doc_path.is_file():
+        if doc_path and doc_path.exists() and doc_path.is_file():
             try:
                 from document_rag_engine import UniversalDocumentParser
                 parsed_chunks = UniversalDocumentParser.parse_file(doc_path)
@@ -958,7 +961,7 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
 async def chat_endpoint(req: ChatRequest):
     if not req.query.strip():
         raise HTTPException(status_code=400, detail="Query cannot be empty")
-    return _execute_chat_workflow(req)
+    return await asyncio.to_thread(_execute_chat_workflow, req)
 
 
 @app.post("/api/chat/stream")
@@ -1730,14 +1733,14 @@ async def clear_synced_documents(doc_name: Optional[str] = None):
 @app.get("/api/documents/{doc_name}/mindmap")
 async def get_doc_mindmap(doc_name: str):
     """获取指定文献的深层细分全书/全篇经卷思维导图"""
-    mindmap_md = rag_engine.get_document_mindmap(doc_name)
+    mindmap_md = await asyncio.to_thread(rag_engine.get_document_mindmap, doc_name)
     return {"doc_name": doc_name, "mindmap_markdown": mindmap_md}
 
 
 @app.get("/api/documents/{doc_name}/download")
 async def download_document(doc_name: str):
     """下载或直接阅读本地琅嬛书阁中已入库的文献原卷 (PDF / Office / Text)"""
-    target_file = UPLOAD_DIR / doc_name
+    target_file = _resolve_upload_doc(doc_name)
     if not target_file.exists() or not target_file.is_file():
         raise HTTPException(status_code=404, detail="文献物理文件不存在")
     
@@ -1760,13 +1763,17 @@ async def download_document(doc_name: str):
 @app.delete("/api/documents/{doc_name}")
 async def delete_document(doc_name: str):
     """彻底删除指定文献，同时清除 ChromaDB 向量库中对应切片与磁盘物理文件"""
+    safe_name = Path(doc_name).name
+    if safe_name != doc_name or doc_name in {".", ".."}:
+        raise HTTPException(status_code=400, detail="非法文献文件名")
     # 1. 从 ChromaDB 向量库彻底删除切片
-    deleted_from_db = rag_engine.delete_document(doc_name)
+    deleted_from_db = await asyncio.to_thread(rag_engine.delete_document, safe_name)
 
     # 2. 从 uploads/ 目录删除物理文件
-    target_file = UPLOAD_DIR / doc_name
+    target_file = (UPLOAD_DIR / safe_name).resolve()
+    upload_root = UPLOAD_DIR.resolve()
     deleted_from_disk = False
-    if target_file.exists():
+    if upload_root in target_file.parents and target_file.exists() and target_file.is_file():
         asset = document_asset_registry.get_path(target_file)
         target_file.unlink(missing_ok=True)
         deleted_from_disk = True
@@ -1818,7 +1825,7 @@ async def trigger_meeting_summary():
         raise HTTPException(status_code=404, detail="No meeting records found")
 
     jsonl_files.sort(key=lambda x: x.stat().st_mtime, reverse=True)
-    report = meeting_summarizer.summarize_session(jsonl_files[0])
+    report = await asyncio.to_thread(meeting_summarizer.summarize_session, jsonl_files[0])
     return {"report": report.model_dump()}
 
 
@@ -1832,12 +1839,13 @@ class ObsidianExportRequest(BaseModel):
 
 
 @app.post("/api/export/obsidian")
-async def export_to_obsidian(req: ObsidianExportRequest):
-    """将当前会话全量导出为 Obsidian 双链笔记 (.md) 与原生白板 (.canvas)"""
+async def export_to_obsidian(req: ObsidianExportRequest, request: Request):
+    """将当前会话全量导出为 Obsidian 双链笔记 (.md) 与原生白板 (.canvas)（仅限本机访问）"""
+    _require_localhost(request)
     from obsidian_exporter import ObsidianKnowledgeExporter
     vault_p = Path(req.custom_vault_path) if req.custom_vault_path else None
     exporter = ObsidianKnowledgeExporter(vault_path=vault_p)
-    result = exporter.export_session(session_id=req.session_id, export_canvas=req.export_canvas)
+    result = await asyncio.to_thread(exporter.export_session, session_id=req.session_id, export_canvas=req.export_canvas)
     if result.get("status") == "error":
         raise HTTPException(status_code=400, detail=result.get("message"))
     return result
@@ -2056,7 +2064,10 @@ class TTSSynthesizeRequest(BaseModel):
 async def synthesize_speech_on_demand(req: TTSSynthesizeRequest):
     """按需动态合成指定文本的导师语音并返回专属音频路径"""
     from master_agent_workflow import tts_synthesis_node
-    res = tts_synthesis_node({"final_answer": req.text, "tts_voice": req.voice or "zh-CN-XiaoyiNeural"})
+    res = await asyncio.to_thread(
+        tts_synthesis_node,
+        {"final_answer": req.text, "tts_voice": req.voice or "zh-CN-XiaoyiNeural"},
+    )
     if res.get("tts_audio_file") and os.path.exists(res["tts_audio_file"]):
         audio_name = Path(res["tts_audio_file"]).name
         return {"audio_url": f"/api/audio/{audio_name}", "status": "success"}
@@ -2065,15 +2076,24 @@ async def synthesize_speech_on_demand(req: TTSSynthesizeRequest):
 
 @app.get("/api/audio/{filename}")
 async def get_tts_audio_by_name(filename: str):
-    """获取指定唯一哈希的导师语音音频文件，彻底消除跨对话声音串音"""
+    """获取指定唯一哈希的导师语音音频文件，严格限制在 audio_cache 白名单音频格式内，防止路径穿越与任意文件读取"""
+    allowed_audio_exts = {".mp3", ".wav", ".ogg", ".m4a"}
     if filename == "latest":
-        mp3_path = BASE_DIR / "tts_response.mp3"
+        mp3_path = (BASE_DIR / "tts_response.mp3").resolve()
     else:
-        mp3_path = BASE_DIR / "audio_cache" / filename
-        if not mp3_path.exists():
-            mp3_path = BASE_DIR / filename
+        safe_name = Path(filename).name
+        if (
+            safe_name != filename
+            or safe_name.startswith(".")
+            or Path(safe_name).suffix.lower() not in allowed_audio_exts
+        ):
+            raise HTTPException(status_code=400, detail="非法音频文件名")
+        audio_root = (BASE_DIR / "audio_cache").resolve()
+        mp3_path = (audio_root / safe_name).resolve()
+        if audio_root not in mp3_path.parents:
+            raise HTTPException(status_code=403, detail="禁止访问缓存目录之外的文件")
 
-    if not mp3_path.exists():
+    if not mp3_path.exists() or not mp3_path.is_file():
         raise HTTPException(status_code=404, detail="Audio file not found")
     return FileResponse(mp3_path, media_type="audio/mpeg")
 
@@ -2926,7 +2946,7 @@ _LIBRARY_AUTO_CLASSIFY_RULES: List[Tuple[str, str, List[Tuple[str, int]]]] = [
     ]),
     ("05_STAT_统计学/02_统计学习与数据分析_stat-ml-ap", "统计学全系 / 统计学习与数据分析", [
         (r"stat\.ml|stat\.ap", 6),
-        (r"statistical learning|data analysis|data science|causal inference|econometrics|hastie|tibshirani|regression analysis", 4),
+        (r"statistical learning|data analysis|data science|causal inference|hastie|tibshirani|regression analysis", 4),
         (r"统计学习|数据分析|因果推断|回归分析|数据科学", 4),
     ]),
 
@@ -3181,8 +3201,9 @@ class LibraryImportFolderRequest(BaseModel):
 
 
 @app.post("/api/library/import_folder")
-async def import_library_folder(req: LibraryImportFolderRequest):
-    """普通用户一键导入本地文件夹到指定书架：支持复制导入 (copy) 或剪切移入 (move)、自动识别学科分类，内置 SHA-256 防重。"""
+async def import_library_folder(req: LibraryImportFolderRequest, request: Request):
+    """普通用户一键导入本地文件夹到指定书架：支持复制导入 (copy) 或剪切移入 (move)、自动识别学科分类，内置 SHA-256 防重（仅限本机访问）。"""
+    _require_localhost(request)
     src_raw = (req.source_dir or "").strip()
     if not src_raw:
         raise HTTPException(status_code=400, detail="请填写要导入的本地文件夹路径")
