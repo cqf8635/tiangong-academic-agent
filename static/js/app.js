@@ -1536,12 +1536,16 @@ document.addEventListener('DOMContentLoaded', () => {
       chatFeed.appendChild(thinkingDiv);
       chatFeed.scrollTop = chatFeed.scrollHeight;
 
+      const isVoiceTurn = Boolean(userInput && userInput.dataset.voiceInput === 'true');
+      if (userInput) userInput.dataset.voiceInput = 'false';
+
       const resp = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           query,
           image_data: attachedImg || null,
+          is_voice_input: isVoiceTurn,
           attached_doc: attachedDoc || null,
           session_id: currentSessionId,
           voice: getCurrentVoice()
@@ -2722,19 +2726,25 @@ document.addEventListener('DOMContentLoaded', () => {
       const isPdfEvidence = isLocalPdfEvidence && (
         String(ev.doc_type || '').toLowerCase() === 'pdf' || /\.pdf$/i.test(imageDocName)
       );
-      if (!evidenceImageUrl && isPdfEvidence) {
+      let resolvedPdfPage = null;
+      if (isPdfEvidence) {
         const pageMatch = String(ev.page_or_slide || ev.location_label || '').match(/(?:第\s*)?(\d+)\s*页/);
         const page = pageMatch ? pageMatch[1] : (/^\d+$/.test(String(ev.page_or_slide || '')) ? String(ev.page_or_slide) : '');
-        if (page && imageDocName) {
+        if (page) resolvedPdfPage = parseInt(page, 10) || null;
+        if (!evidenceImageUrl && page && imageDocName) {
           evidenceImageUrl = `/api/documents/page-image?filename=${encodeURIComponent(imageDocName)}&page=${encodeURIComponent(page)}`;
         }
       }
       if (evidenceImageUrl) {
+        const readerJumpBtn = (isPdfEvidence && imageDocName)
+          ? `<button type="button" class="action-btn-mini" style="margin-top:6px;width:100%;justify-content:center;background:rgba(24,76,67,0.08);border-color:rgba(24,76,67,0.28);color:#184c43;font-weight:600;" onclick="event.stopPropagation(); if (typeof window.openReaderWorkspace === 'function') window.openReaderWorkspace(${escapeHtml(JSON.stringify(imageDocName))}, ${resolvedPdfPage || 1});">📖 在经卷精读高清查看${resolvedPdfPage ? `第 ${resolvedPdfPage} 页` : '此页'}</button>`
+          : '';
         imgHtml = `
           <div class="evidence-img-box" onclick="openImageModal('${escapeHtml(evidenceImageUrl)}', '《${escapeHtml(ev.doc_name || '文献快照')}》 ${escapeHtml(ev.location_label || '')}')">
             <img src="${escapeHtml(evidenceImageUrl)}" alt="原图/快照" class="evidence-thumbnail" />
-            <span class="img-zoom-tag">🔍 点击查看本页表格、图示与公式原图</span>
+            <span class="img-zoom-tag">🔍 点击放大查看本页表格、图示与公式原图</span>
           </div>
+          ${readerJumpBtn}
         `;
       }
       const scoreText = (typeof ev.score === 'number' && !isNaN(ev.score)) ? ` (匹配得分: ${ev.score.toFixed(4)})` : '';
@@ -2742,8 +2752,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const rawPage = ev.page_or_slide;
       const pageNumber = Number.isFinite(Number(rawPage)) && Number(rawPage) > 0 ? Number(rawPage) : null;
       const docType = String(ev.doc_type || '').toLowerCase();
+      const isOnlineSynced = docType === 'online_synced_paper' || /synced online paper/i.test(String(ev.section || ''));
       const pageLabel = ev.page_label || (pageNumber
-        ? (docType === 'pptx' ? `第 ${pageNumber} 张幻灯片` : docType === 'pdf' || ev.is_local_indexed ? `第 ${pageNumber} 页` : '')
+        ? (isOnlineSynced
+          ? (pageNumber >= 1900 && pageNumber <= 2100 ? `${pageNumber} 年` : '')
+          : (docType === 'pptx' ? `第 ${pageNumber} 张幻灯片` : docType === 'pdf' || ev.is_local_indexed ? `第 ${pageNumber} 页` : ''))
         : '');
       const sectionLabel = String(ev.section_label || ev.section || '').trim();
       const locLabel = [pageLabel, sectionLabel].filter(Boolean).join(' · ') || '页码未提供';
@@ -2754,7 +2767,14 @@ document.addEventListener('DOMContentLoaded', () => {
         .replace(/\[(?:原图\/?快照|页面快照|图表原图)\]\([^)]*\)/g, '')
         .replace(/\s*https?:\/\/localhost(?::\d+)?\/api\/documents\/page-image\?[^\s)]+/gi, '')
         .trim();
-      const previewText = stripEvidenceArtifacts(ev.preview_text || ev.summary || ev.text || '');
+      const cleanOnlineMetaText = (value) => {
+        if (!isOnlineSynced) return value;
+        const lines = String(value || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+        const filtered = lines.filter((l) => !/^(?:Title|Year|Source|URL|DOI|Authors?)\s*:/i.test(l));
+        const body = filtered.join('\n').replace(/^Abstract\s*:\s*/i, '').trim();
+        return body || value;
+      };
+      const previewText = cleanOnlineMetaText(stripEvidenceArtifacts(ev.preview_text || ev.summary || ev.text || ''));
       const rawEvidenceText = stripEvidenceArtifacts(ev.text || '');
       const displayEvidenceText = (value) => normalizeBareTexForDisplay(cleanEvidenceDisplayText(value));
       const hasMarkdownTable = /(?:^|\n)\s*\|[^\n]+\|\s*\n\s*\|?\s*:?-{3,}/.test(previewText);
@@ -2764,9 +2784,13 @@ document.addEventListener('DOMContentLoaded', () => {
         : hasMarkdownTable
           ? `<div class="evidence-table-preview">${formatMarkdown(previewText)}</div>`
           : `<div class="evidence-card-body">${formatMathInText(displayEvidenceText(previewText))}</div>`;
-      const rawDetailsHtml = hasVisualEvidence || hasMarkdownTable || !rawEvidenceText || !ev.summary || ev.text === ev.summary
-        ? ''
-        : `<details class="evidence-raw-details"><summary>展开原文核对</summary><div>${formatMathInText(displayEvidenceText(rawEvidenceText))}</div></details>`;
+      const rawDetailsHtml = hasVisualEvidence
+        ? (rawEvidenceText
+          ? `<details class="evidence-raw-details"><summary>📄 查看本页命中切片文本</summary><div>${formatMathInText(displayEvidenceText(rawEvidenceText))}</div></details>`
+          : '')
+        : (hasMarkdownTable || !rawEvidenceText || !ev.summary || ev.text === ev.summary
+          ? ''
+          : `<details class="evidence-raw-details"><summary>展开原文核对</summary><div>${formatMathInText(displayEvidenceText(rawEvidenceText))}</div></details>`);
       let linkHtml = '';
       const targetUrl = ev.pdf_url || ev.url;
       if (targetUrl) {
@@ -3185,6 +3209,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const finalVal = currentVal ? `${currentVal} ${formatted}` : formatted;
             
             userInput.value = finalVal;
+            userInput.dataset.voiceInput = 'true';
             userInput.style.height = 'auto';
             userInput.style.height = (userInput.scrollHeight) + 'px';
             userInput.focus();
@@ -3706,8 +3731,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // 斜体 *text* 或 _text_
     res = res.replace(/(?<!\*)\*([^\*\n]+?)\*(?!\*)/g, '<em>$1</em>');
     res = res.replace(/\b_([^_]+?)_\b/g, '<em>$1</em>');
-    // Markdown 链接 [text](url)
-    res = res.replace(/\[([^\]]+)\]\((https?:\/\/[^\s\)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="academic-link">$1</a>');
+    // Markdown 链接 [text](url)，支持 DOI 等 URL 内含成对括号（如 jhep07(2024)063）
+    res = res.replace(/\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="academic-link">$1</a>');
     return res;
   }
 

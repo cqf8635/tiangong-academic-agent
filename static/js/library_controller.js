@@ -819,9 +819,9 @@
 
   if (typeof window.openReaderWorkspace === 'function') {
     const origOpenReader = window.openReaderWorkspace;
-    window.openReaderWorkspace = function (targetFilename = null) {
+    window.openReaderWorkspace = function (targetFilename = null, targetPage = null) {
       rememberTab('reader');
-      return origOpenReader(targetFilename);
+      return origOpenReader(targetFilename, targetPage);
     };
   }
   const origOpenLibrary = window.openLibraryWorkspace;

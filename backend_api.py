@@ -603,6 +603,7 @@ class ChatRequest(BaseModel):
     session_id: Optional[str] = None
     context_hint: Optional[str] = None
     voice: Optional[str] = None
+    is_voice_input: bool = False
     meeting_record_path: Optional[str] = None
 
 
@@ -747,6 +748,7 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
         "target_agent": "",
         "tts_audio_file": None,
         "tts_voice": req.voice or (session.tts_voice if session else "zh-CN-XiaoyiNeural"),
+        "enable_tts": bool(req.is_voice_input),
         "history_summary": history_summary,
         "active_doc": active_doc,
         "topic_state": topic_state,
@@ -2066,7 +2068,7 @@ async def synthesize_speech_on_demand(req: TTSSynthesizeRequest):
     from master_agent_workflow import tts_synthesis_node
     res = await asyncio.to_thread(
         tts_synthesis_node,
-        {"final_answer": req.text, "tts_voice": req.voice or "zh-CN-XiaoyiNeural"},
+        {"final_answer": req.text, "tts_voice": req.voice or "zh-CN-XiaoyiNeural", "enable_tts": True},
     )
     if res.get("tts_audio_file") and os.path.exists(res["tts_audio_file"]):
         audio_name = Path(res["tts_audio_file"]).name

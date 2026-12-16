@@ -146,7 +146,7 @@
     return `<div class="reader-md">${html}</div>`;
   }
 
-  function openReaderWorkspace(targetFilename = null) {
+  function openReaderWorkspace(targetFilename = null, targetPage = null) {
     const tabLibrary = document.getElementById('tab-nav-library');
     const layoutLibrary = document.getElementById('library-layout');
     if (tabDialogue) tabDialogue.classList.remove('active');
@@ -161,7 +161,7 @@
     if (state.mode === 'pdf' && state.filename && !targetFilename) {
       requestAnimationFrame(() => applyPdfZoom());
     }
-    loadDocumentList(targetFilename);
+    loadDocumentList(targetFilename, targetPage);
   }
 
   window.openReaderWorkspace = openReaderWorkspace;
@@ -489,7 +489,7 @@
   bindPanelResizer('reader-resizer-left', 'left');
   bindPanelResizer('reader-resizer-right', 'right');
 
-  async function loadDocumentList(autoSelectFilename = null) {
+  async function loadDocumentList(autoSelectFilename = null, autoSelectPage = null) {
     if (docListEl && !state.docs.length) {
       docListEl.innerHTML = '<div style="font-size:0.75rem;color:#64748b;padding:8px;">⏳ 正在加载本地经卷书目...</div>';
     }
@@ -501,7 +501,7 @@
       if (!state.docs.length) {
         docListEl.innerHTML = '<div style="font-size:0.75rem;color:#64748b;padding:8px;">暂无本地文档，点击上方“上传”导入或从“藏书阁”直接精读。</div>';
         if (autoSelectFilename) {
-          await openDocument(autoSelectFilename);
+          await openDocument(autoSelectFilename, autoSelectPage);
         }
         return;
       }
@@ -534,14 +534,14 @@
       const target =
         autoSelectFilename || (!state.filename ? (savedLastDoc || (state.docs[0] ? state.docs[0].filename : null)) : null);
       if (target) {
-        await openDocument(target);
+        await openDocument(target, autoSelectFilename ? autoSelectPage : null);
       }
     } catch (err) {
       if (docListEl) docListEl.innerHTML = `<div style="color:#b91c1c;font-size:0.75rem;padding:8px;">加载文档列表失败: ${escapeHtml(err.message)}</div>`;
     }
   }
 
-  async function openDocument(filename) {
+  async function openDocument(filename, targetPage = null) {
     if (!filename) return;
     const priorContext = window.YunshanShared.workspace.getActiveDocument();
     window.YunshanShared.workspace.selectDocument({
@@ -551,7 +551,10 @@
     });
     const prefs = loadReaderPrefs();
     const savedDoc = prefs.docs && prefs.docs[filename];
-    const savedPage = savedDoc && savedDoc.page ? Math.max(1, parseInt(savedDoc.page, 10) || 1) : 1;
+    const requestedPage = targetPage ? parseInt(targetPage, 10) : 0;
+    const savedPage = (Number.isFinite(requestedPage) && requestedPage >= 1)
+      ? requestedPage
+      : (savedDoc && savedDoc.page ? Math.max(1, parseInt(savedDoc.page, 10) || 1) : 1);
     const savedZoom =
       savedDoc && savedDoc.zoom ? Math.max(0.5, Math.min(2.5, parseFloat(savedDoc.zoom) || 1.0)) : 1.0;
 

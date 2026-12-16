@@ -82,6 +82,7 @@ class MasterAgentState(TypedDict):
     target_agent: str                        # 当前执行的智能体
     tts_audio_file: Optional[str]            # 生成的语音回复文件路径
     tts_voice: Optional[str]                 # 导师音色
+    enable_tts: Optional[bool]               # 是否自动合成语音（语音交互或显式请求播报时开启）
     history_summary: Optional[str]           # 长期研讨结构化记忆摘要 (全生命周期高密压缩记忆，0 轮堆叠)
     active_doc: Optional[str]                # 当前会话正在聚焦研讨的核心文献/课件名称 (避免跨文献混杂)
     topic_state: Optional[Dict[str, Any]]    # 会话级主题状态机
@@ -2947,6 +2948,11 @@ def tts_synthesis_node(state: MasterAgentState) -> Dict[str, Any]:
     import edge_tts
 
     if (state.get("control_result") or {}).get("status") == "pending":
+        return {"tts_audio_file": None}
+
+    # 自动判断：仅在语音交互（enable_tts=True）或用户明确要求语音播报时合成，纯文字问答直接跳过（避免每次白等 edge_tts 网络合成）
+    explicit_voice_req = bool(re.search(r"语音播报|语音回复|读出来|念出来|朗读一下|用语音", str(state.get("user_query") or "")))
+    if not state.get("enable_tts") and not explicit_voice_req:
         return {"tts_audio_file": None}
 
     answer_text = state.get("final_answer", "").strip()
