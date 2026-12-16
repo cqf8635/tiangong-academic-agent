@@ -2735,17 +2735,19 @@ document.addEventListener('DOMContentLoaded', () => {
           evidenceImageUrl = `/api/documents/page-image?filename=${encodeURIComponent(imageDocName)}&page=${encodeURIComponent(page)}`;
         }
       }
+      const readerJumpBtn = (isPdfEvidence && imageDocName)
+        ? `<button type="button" class="action-btn-mini" style="margin-top:6px;width:100%;justify-content:center;background:rgba(24,76,67,0.08);border-color:rgba(24,76,67,0.28);color:#184c43;font-weight:600;" onclick="event.stopPropagation(); if (typeof window.openReaderWorkspace === 'function') window.openReaderWorkspace(${escapeHtml(JSON.stringify(imageDocName))}, ${resolvedPdfPage || 1});">📖 在经卷精读高清查看${resolvedPdfPage ? `第 ${resolvedPdfPage} 页` : '此页'}</button>`
+        : '';
       if (evidenceImageUrl) {
-        const readerJumpBtn = (isPdfEvidence && imageDocName)
-          ? `<button type="button" class="action-btn-mini" style="margin-top:6px;width:100%;justify-content:center;background:rgba(24,76,67,0.08);border-color:rgba(24,76,67,0.28);color:#184c43;font-weight:600;" onclick="event.stopPropagation(); if (typeof window.openReaderWorkspace === 'function') window.openReaderWorkspace(${escapeHtml(JSON.stringify(imageDocName))}, ${resolvedPdfPage || 1});">📖 在经卷精读高清查看${resolvedPdfPage ? `第 ${resolvedPdfPage} 页` : '此页'}</button>`
-          : '';
         imgHtml = `
           <div class="evidence-img-box" onclick="openImageModal('${escapeHtml(evidenceImageUrl)}', '《${escapeHtml(ev.doc_name || '文献快照')}》 ${escapeHtml(ev.location_label || '')}')">
-            <img src="${escapeHtml(evidenceImageUrl)}" alt="原图/快照" class="evidence-thumbnail" />
+            <img src="${escapeHtml(evidenceImageUrl)}" alt="原图/快照" class="evidence-thumbnail" loading="lazy" />
             <span class="img-zoom-tag">🔍 点击放大查看本页表格、图示与公式原图</span>
           </div>
           ${readerJumpBtn}
         `;
+      } else if (readerJumpBtn) {
+        imgHtml = readerJumpBtn;
       }
       const scoreText = (typeof ev.score === 'number' && !isNaN(ev.score)) ? ` (匹配得分: ${ev.score.toFixed(4)})` : '';
       const docName = ev.doc_name || ev.title || '学术文献';
@@ -2777,20 +2779,19 @@ document.addEventListener('DOMContentLoaded', () => {
       const previewText = cleanOnlineMetaText(stripEvidenceArtifacts(ev.preview_text || ev.summary || ev.text || ''));
       const rawEvidenceText = stripEvidenceArtifacts(ev.text || '');
       const displayEvidenceText = (value) => normalizeBareTexForDisplay(cleanEvidenceDisplayText(value));
-      const hasMarkdownTable = /(?:^|\n)\s*\|[^\n]+\|\s*\n\s*\|?\s*:?-{3,}/.test(previewText);
+      // 本地 PDF 证据默认以原图为主（避免 PDF 抽取公式/分数碎成竖排单字），原文放折叠按需展开；无原图来源默认展示排版文本
       const hasVisualEvidence = Boolean(evidenceImageUrl);
+      const primaryText = previewText || rawEvidenceText;
       const evidenceBodyHtml = hasVisualEvidence
         ? ''
-        : hasMarkdownTable
-          ? `<div class="evidence-table-preview">${formatMarkdown(previewText)}</div>`
-          : `<div class="evidence-card-body">${formatMathInText(displayEvidenceText(previewText))}</div>`;
+        : (primaryText ? `<div class="evidence-card-body evidence-table-preview">${formatMarkdown(displayEvidenceText(primaryText))}</div>` : '');
       const rawDetailsHtml = hasVisualEvidence
         ? (rawEvidenceText
-          ? `<details class="evidence-raw-details"><summary>📄 查看本页命中切片文本</summary><div>${formatMathInText(displayEvidenceText(rawEvidenceText))}</div></details>`
+          ? `<details class="evidence-raw-details"><summary>📄 查看本页命中切片文本</summary><div class="evidence-card-body">${formatMarkdown(displayEvidenceText(rawEvidenceText))}</div></details>`
           : '')
-        : (hasMarkdownTable || !rawEvidenceText || !ev.summary || ev.text === ev.summary
+        : (!rawEvidenceText || rawEvidenceText === primaryText || rawEvidenceText.length <= primaryText.length + 20
           ? ''
-          : `<details class="evidence-raw-details"><summary>展开原文核对</summary><div>${formatMathInText(displayEvidenceText(rawEvidenceText))}</div></details>`);
+          : `<details class="evidence-raw-details"><summary>📄 展开完整命中原文</summary><div class="evidence-card-body">${formatMarkdown(displayEvidenceText(rawEvidenceText))}</div></details>`);
       let linkHtml = '';
       const targetUrl = ev.pdf_url || ev.url;
       if (targetUrl) {
@@ -3778,7 +3779,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!text) return '';
     let src = String(text);
 
-    // 1. 提取多行代码块 ```lang ... ```
+    // 1. 提取多行代码块 ```lang ... ```（采用私用区无标点占位符，彻底避免 marked.js 将占位符中的下划线误判为斜体）
     const codeBlocks = [];
     src = src.replace(/```([a-zA-Z0-9_\-]*)\s*([\s\S]*?)```/g, (match, lang, code) => {
       const lowerLang = (lang || '').toLowerCase().trim();
@@ -3786,7 +3787,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
       // Mermaid 顶会论文级机制与方法架构图
       if (lowerLang === 'mermaid') {
-        const id = `@@CODEBLOCK_${codeBlocks.length}@@`;
+        const id = `\uE000CB${codeBlocks.length}\uE001`;
         codeBlocks.push(`
           <div class="mermaid-diagram-card">
             <div class="figure-card-header">
@@ -3799,13 +3800,13 @@ document.addEventListener('DOMContentLoaded', () => {
             <div class="mermaid-flowchart mermaid" data-raw-code="${escapeHtml(rawCode)}"><pre class="mermaid-raw-fallback">${escapeHtml(rawCode)}</pre></div>
           </div>
         `);
-        return id;
+        return `\n\n${id}\n\n`;
       }
 
       // 学术数据可视化图表 (支持 chart, chartjs, echarts, echart)
       if (['chart', 'chartjs', 'echart', 'echarts', 'graph'].includes(lowerLang)) {
         const chartId = 'academic-chart-' + Math.random().toString(36).substring(2, 9);
-        const id = `@@CODEBLOCK_${codeBlocks.length}@@`;
+        const id = `\uE000CB${codeBlocks.length}\uE001`;
         codeBlocks.push(`
           <div class="academic-chart-box" id="${chartId}-box">
             <div class="chart-box-header">
@@ -3824,18 +3825,18 @@ document.addEventListener('DOMContentLoaded', () => {
             </div>
           </div>
         `);
-        return id;
+        return `\n\n${id}\n\n`;
       }
 
       // text / plaintext / pseudocode 等非可执行代码：去掉代码框壳，渲染为格式化正文段落
       if (['text', 'plaintext', 'pseudocode', 'algorithm', 'txt', ''].includes(lowerLang)) {
-        const id = `@@CODEBLOCK_${codeBlocks.length}@@`;
+        const id = `\uE000CB${codeBlocks.length}\uE001`;
         const lines = rawCode.split('\n').map(l => escapeHtml(l)).join('<br/>');
         codeBlocks.push(`<div class="text-block-unwrapped">${lines}</div>`);
-        return id;
+        return `\n\n${id}\n\n`;
       }
 
-      const id = `@@CODEBLOCK_${codeBlocks.length}@@`;
+      const id = `\uE000CB${codeBlocks.length}\uE001`;
       const displayLang = (lang || 'code').toUpperCase();
       const escaped = escapeHtml(rawCode);
       codeBlocks.push(`
@@ -3847,22 +3848,22 @@ document.addEventListener('DOMContentLoaded', () => {
           <pre><code class="language-${escapeHtml(lang || 'text')}">${escaped}</code></pre>
         </div>
       `);
-      return id;
+      return `\n\n${id}\n\n`;
     });
 
     // 2. 提取行内代码 `code` (支持行内代码内嵌数学公式与特殊符号自适应渲染)
     const inlineCodes = [];
     src = src.replace(/`([^`\n]+)`/g, (match, code) => {
-      const id = `@@INLINECODE_${inlineCodes.length}@@`;
+      const id = `\uE000IC${inlineCodes.length}\uE001`;
       inlineCodes.push(renderInlineCode(code));
       return id;
     });
 
-    // 3. 提取数学公式 $$...$$, \\[...\\] 与 $...$, \\(...\\) (采用无冲突占位符，杜绝被加粗/斜体语法破坏)
+    // 3. 提取数学公式 $$...$$, \\[...\\] 与 $...$, \\(...\\) (采用无冲突私用区占位符，杜绝被 marked 表格/斜体语法破坏)
     const mathBlocks = [];
     // Display Math
     src = src.replace(/(\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\])/g, (match) => {
-      const id = `@@MATHBLOCK_${mathBlocks.length}@@`;
+      const id = `\uE000MB${mathBlocks.length}\uE001`;
       let content = match;
       if (content.startsWith('$$') && content.endsWith('$$')) {
         content = content.slice(2, -2);
@@ -3875,7 +3876,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Inline Math
     src = src.replace(/((?<!\\)\$([^\$\n]+?)(?<!\\)\$|\\\(([\s\S]*?)\\\))/g, (match, full, dollarContent, parenContent) => {
-      const id = `@@MATHBLOCK_${mathBlocks.length}@@`;
+      const id = `\uE000MB${mathBlocks.length}\uE001`;
       const content = dollarContent !== undefined ? dollarContent : parenContent;
       mathBlocks.push(renderMathSource(content, false));
       return id;
@@ -3884,157 +3885,60 @@ document.addEventListener('DOMContentLoaded', () => {
     // 仅在代码块与数学公式已被安全隔离提取后，再将非公式文本中字面量换行符转换（排除了反斜杠后跟英文字母的 LaTeX 指令）
     src = src.replace(/\\n(?![a-zA-Z])/g, '\n');
 
-    // 合并跨行折断的 Markdown 链接 [title\n...](url)，避免参考文献标题含换行时链接失效
-    src = src.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, linkText, linkUrl) => `[${linkText.replace(/\s*\n\s*/g, ' ')}](${linkUrl})`);
+    // 合并跨行折断的 Markdown 链接 [title\n...](url)，支持 URL 含成对括号
+    src = src.replace(/\[([^\]]+)\]\((https?:\/\/(?:[^\s()]+|\([^\s()]*\))+)\)/g, (m, linkText, linkUrl) => `[${linkText.replace(/\s*\n\s*/g, ' ')}](${linkUrl})`);
 
-    // 4. 解析表格与行级 Markdown
-    const lines = src.split('\n');
-    const htmlLines = [];
-    let inList = false;
-    let listType = 'ul';
+    // 将行首 • 转为标准无序列表符，与经卷精读伴读助手保持一致
+    src = src.replace(/^([ \t]*)•[ \t]+/gm, '$1- ');
 
-    const isTableRow = (line) => line.includes('|') && line.trim().length > 1;
-    const isSeparatorRow = (line) => /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
-    const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+    // 修复 CommonMark (marked.js) 对紧邻中文引号/括号的 **加粗** 解析失效问题（如 **“...”**、**...）**的）
+    src = src.replace(/\*\*([^\n*]+?)\*\*/g, (m, inner) => {
+      const trimmedInner = inner.trim();
+      if (!trimmedInner) return m;
+      return `<strong>${trimmedInner}</strong>`;
+    });
 
-    for (let i = 0; i < lines.length; i++) {
-      const rawLine = lines[i];
-      const trimmed = rawLine.trim();
-
-      // 表格处理
-      if (i + 1 < lines.length && isTableRow(rawLine) && isSeparatorRow(lines[i + 1])) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        const headers = cells(rawLine);
-        const rows = [];
-        i += 2;
-        while (i < lines.length && isTableRow(lines[i]) && !isSeparatorRow(lines[i])) {
-          rows.push(cells(lines[i]));
-          i += 1;
+    // 4. 统一使用与「经卷精读」伴读助手一致的 marked.js (GFM) 渲染管线；若 marked 未加载则降级到兜底解析
+    let result = '';
+    if (window.marked && typeof window.marked.parse === 'function') {
+      const renderer = new window.marked.Renderer();
+      renderer.html = ({ text: rawHtml }) => (/^<(?:br\s*\/?|\/?strong)>$/i.test(String(rawHtml || '').trim()) ? rawHtml : escapeHtml(rawHtml));
+      renderer.hr = () => '<hr class="academic-hr"/>';
+      renderer.link = function ({ href, tokens }) {
+        const label = this.parser.parseInline(tokens);
+        return /^https?:\/\//i.test(String(href || ''))
+          ? `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" class="academic-link">${label}</a>`
+          : label;
+      };
+      const origTable = renderer.table.bind(renderer);
+      renderer.table = (token) => {
+        const rawTable = origTable(token).replace(/^<table>/, '<table class="rich-table">');
+        return `<div class="rich-table-wrap">${rawTable}</div>`;
+      };
+      renderer.text = function (token) {
+        if (token.tokens) return this.parser.parseInline(token.tokens);
+        const raw = String(token.raw || '');
+        if (/\\[a-zA-Z]/.test(raw) && window.YunshanShared?.math?.renderText) {
+          return window.YunshanShared.math.renderText(raw);
         }
-        i -= 1;
-        const thHtml = headers.map(h => `<th>${formatInlineText(h)}</th>`).join('');
-        const trHtml = rows.map(r => `<tr>${headers.map((_, idx) => `<td>${formatInlineText(r[idx] || '')}</td>`).join('')}</tr>`).join('');
-        htmlLines.push(`<div class="rich-table-wrap"><table class="rich-table"><thead><tr>${thHtml}</tr></thead><tbody>${trHtml}</tbody></table></div>`);
-        continue;
-      }
-
-      // 空行
-      if (!trimmed) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        continue;
-      }
-
-      // 分隔线 (---, ***, ___)
-      if (/^(\-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push('<hr class="academic-hr"/>');
-        continue;
-      }
-
-      // 标题 (支持 h1 ~ h6 全层级)
-      if (trimmed.startsWith('###### ')) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push(`<h6>${formatInlineText(trimmed.slice(7))}</h6>`);
-        continue;
-      }
-      if (trimmed.startsWith('##### ')) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push(`<h5>${formatInlineText(trimmed.slice(6))}</h5>`);
-        continue;
-      }
-      if (trimmed.startsWith('#### ')) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push(`<h4>${formatInlineText(trimmed.slice(5))}</h4>`);
-        continue;
-      }
-      if (trimmed.startsWith('### ')) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push(`<h3>${formatInlineText(trimmed.slice(4))}</h3>`);
-        continue;
-      }
-      if (trimmed.startsWith('## ')) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push(`<h2>${formatInlineText(trimmed.slice(3))}</h2>`);
-        continue;
-      }
-      if (trimmed.startsWith('# ')) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push(`<h1>${formatInlineText(trimmed.slice(2))}</h1>`);
-        continue;
-      }
-
-      // 引用块
-      if (trimmed.startsWith('> ')) {
-        if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-        htmlLines.push(`<blockquote>${formatInlineText(trimmed.slice(2))}</blockquote>`);
-        continue;
-      }
-
-      // 任务列表 / 复选框 (- [ ] / - [x])
-      const taskMatch = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.*)$/);
-      if (taskMatch) {
-        if (!inList || listType !== 'ul') {
-          if (inList) htmlLines.push(`</${listType}>`);
-          htmlLines.push('<ul class="task-list">');
-          inList = true;
-          listType = 'ul';
-        }
-        const isChecked = taskMatch[1].toLowerCase() === 'x';
-        htmlLines.push(`<li class="task-list-item"><input type="checkbox" ${isChecked ? 'checked' : ''} disabled /> ${formatInlineText(taskMatch[2])}</li>`);
-        continue;
-      }
-
-      // 无序列表 (- or *)
-      const bulletMatch = trimmed.match(/^[-*]\s+(.*)$/);
-      if (bulletMatch) {
-        if (!inList || listType !== 'ul') {
-          if (inList) htmlLines.push(`</${listType}>`);
-          htmlLines.push('<ul>');
-          inList = true;
-          listType = 'ul';
-        }
-        htmlLines.push(`<li>${formatInlineText(bulletMatch[1])}</li>`);
-        continue;
-      }
-
-      // 有序列表 (1. 2.)
-      const numMatch = trimmed.match(/^(\d+)\.\s+(.*)$/);
-      if (numMatch) {
-        if (!inList || listType !== 'ol') {
-          if (inList) htmlLines.push(`</${listType}>`);
-          htmlLines.push('<ol>');
-          inList = true;
-          listType = 'ol';
-        }
-        htmlLines.push(`<li>${formatInlineText(numMatch[2])}</li>`);
-        continue;
-      }
-
-      // 普通段落
-      if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-      htmlLines.push(`<p>${formatInlineText(trimmed)}</p>`);
+        return token.text;
+      };
+      result = window.marked.parse(src, { renderer, gfm: true, breaks: true });
+    } else {
+      result = `<p>${escapeHtml(src).replace(/\n/g, '<br/>')}</p>`;
     }
 
-    if (inList) { htmlLines.push(`</${listType}>`); inList = false; }
-
-    let result = htmlLines.join('\n');
-
-    // 5. 还原占位符 (杜绝段落包裹污染，兼容历史旧格式)
+    // 5. 还原占位符 (杜绝段落包裹污染)
     mathBlocks.forEach((mb, idx) => {
-      result = result.replace(`<p>@@MATHBLOCK_${idx}@@</p>`, () => mb);
-      result = result.replace(`@@MATHBLOCK_${idx}@@`, () => mb);
-      result = result.replace(`<p>__MATH_BLOCK_${idx}__</p>`, () => mb);
-      result = result.replace(`__MATH_BLOCK_${idx}__`, () => mb);
+      result = result.replace(`<p>\uE000MB${idx}\uE001</p>`, () => mb);
+      result = result.replace(`\uE000MB${idx}\uE001`, () => mb);
     });
     inlineCodes.forEach((ic, idx) => {
-      result = result.replace(`@@INLINECODE_${idx}@@`, () => ic);
-      result = result.replace(`__INLINE_CODE_${idx}__`, () => ic);
+      result = result.replace(`\uE000IC${idx}\uE001`, () => ic);
     });
     codeBlocks.forEach((cb, idx) => {
-      result = result.replace(`<p>@@CODEBLOCK_${idx}@@</p>`, () => cb);
-      result = result.replace(`@@CODEBLOCK_${idx}@@`, () => cb);
-      result = result.replace(`<p>__CODE_BLOCK_${idx}__</p>`, () => cb);
-      result = result.replace(`__CODE_BLOCK_${idx}__`, () => cb);
+      result = result.replace(`<p>\uE000CB${idx}\uE001</p>`, () => cb);
+      result = result.replace(`\uE000CB${idx}\uE001`, () => cb);
     });
 
     return result;

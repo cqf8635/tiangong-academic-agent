@@ -117,11 +117,15 @@
       const formula = window.YunshanShared.math.renderFormula(match.slice(width, -width).trim(), display);
       const index = formulas.push(display ? `<span class="reader-math-display">${formula}</span>` : formula) - 1;
       return `\uE000${index}\uE001`;
+    }).replace(/(`{3,}|~{3,})[\s\S]*?\1|(`+)[^\n]*?\2|\*\*([^\n*]+?)\*\*/g, (m, fence, code, boldInner) => {
+      if (fence || code) return m;
+      const t = (boldInner || '').trim();
+      return t ? `<strong>${t}</strong>` : m;
     });
 
     // 使用页面自带的 marked，仅为伴读回复设置渲染规则。
     const renderer = new window.marked.Renderer();
-    renderer.html = ({ text }) => /^<br\s*\/?>$/i.test(text) ? '<br>' : escapeHtml(text);
+    renderer.html = ({ text }) => /^<(?:br\s*\/?|\/?strong)>$/i.test(String(text || '').trim()) ? text : escapeHtml(text);
     renderer.image = ({ text }) => escapeHtml(text);
     renderer.link = function ({ href, tokens }) {
       const label = this.parser.parseInline(tokens);
@@ -527,12 +531,16 @@
         btn.addEventListener('click', () => openDocument(btn.getAttribute('data-filename')));
       });
 
-      const savedLastDoc =
-        prefs.lastDoc && (prefs.lastDoc.startsWith('lib:') || state.docs.some((d) => d.filename === prefs.lastDoc))
-          ? prefs.lastDoc
-          : null;
-      const target =
-        autoSelectFilename || (!state.filename ? (savedLastDoc || (state.docs[0] ? state.docs[0].filename : null)) : null);
+      let sessionDoc = null;
+      try {
+        const rawSessionDoc = sessionStorage.getItem('zhuzhi_reader_active_doc');
+        if (rawSessionDoc && (rawSessionDoc.startsWith('lib:') || state.docs.some((d) => d.filename === rawSessionDoc))) {
+          sessionDoc = rawSessionDoc;
+        }
+      } catch (_) {}
+      // 新开标签页首次进入「经卷精读」保持干净空白阅读台（左侧书目仍保留各自读至页码）；
+      // 仅在主动跳转（autoSelectFilename）或同标签页 F5 刷新（sessionStorage）时自动打开对应书籍。
+      const target = autoSelectFilename || (!state.filename ? sessionDoc : null);
       if (target) {
         await openDocument(target, autoSelectFilename ? autoSelectPage : null);
       }
@@ -559,6 +567,7 @@
       savedDoc && savedDoc.zoom ? Math.max(0.5, Math.min(2.5, parseFloat(savedDoc.zoom) || 1.0)) : 1.0;
 
     state.filename = filename;
+    try { sessionStorage.setItem('zhuzhi_reader_active_doc', filename); } catch (_) {}
     state.page = savedPage;
     state.zoom = savedZoom;
     renderDocChatHistory(filename);

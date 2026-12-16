@@ -1205,6 +1205,38 @@ class UniversalDocumentRAGEngine:
         except Exception:
             return 0
 
+    @staticmethod
+    def _classify_boilerplate_chunk(doc_text: str, section: str = "") -> str:
+        """识别纯目录（toc）或纯参考文献列表（references）切片，供检索阶段降权而不丢失数据。"""
+        txt = (doc_text or "").strip()
+        sec = (section or "").strip().lower()
+        if not txt:
+            return ""
+        # 1. 目录检测（章节名显式为目录，或存在大量点线页码/章节目录行）
+        if re.search(r"(?:^|\b)(?:table of contents|contents)(?:\b|$)|目录", sec):
+            return "toc"
+        dot_leader_hits = len(re.findall(r"(?:\.{4,}|…{2,}|·{4,})\s*\d{1,4}", txt))
+        if dot_leader_hits >= 4:
+            return "toc"
+        lines = [ln.strip() for ln in txt.splitlines() if ln.strip()]
+        if len(lines) >= 6:
+            toc_line_hits = sum(
+                1 for ln in lines
+                if re.match(r"^(?:第[一二三四五六七八九十百\d]+[章节篇部]|\d+(?:\.\d+){0,3})\s+.{2,45}\s+\d{1,4}$", ln)
+            )
+            if toc_line_hits >= 5 and (toc_line_hits / len(lines)) >= 0.45:
+                return "toc"
+
+        # 2. 纯参考文献列表检测（排除含 Discussion / Conclusion / Methods 的混排正文页）
+        has_body_sec = bool(re.search(r"discussion|conclusion|result|method|introduction|experiment|讨论|结论|实验|方法", sec))
+        if not has_body_sec and re.search(r"(?:^|\b)(?:references|bibliography)(?:\b|$)|参考文献", sec):
+            return "references"
+        ref_entry_hits = len(re.findall(r"(?:^|\n)\s*\[\d{1,3}\]\s+[A-Z\u4e00-\u9fff]", txt))
+        bib_marker_hits = len(re.findall(r"(?:arXiv:\d{4}\.\d{4,5}|doi:|Phys\.\s*Rev\.|Nature\s+\d|Science\s+\d|JHEP|et al\.,?\s*\(?\d{4}\)?)", txt, re.IGNORECASE))
+        if ref_entry_hits >= 4 and (bib_marker_hits >= 3 or (lines and ref_entry_hits / len(lines) >= 0.25)):
+            return "references"
+        return ""
+
     def search(
         self,
         query: str,
@@ -1270,11 +1302,19 @@ class UniversalDocumentRAGEngine:
             ontology_cache = {}
             setattr(self, "_ontology_vec_cache", ontology_cache)
 
+        query_wants_toc = bool(re.search(r"目录|章节结构|哪一章|第几章|table of contents|contents", query or "", re.IGNORECASE))
+        query_wants_refs = bool(re.search(r"参考文献|引用了哪些|引用文献|references|bibliography", query or "", re.IGNORECASE))
+
         ranked_items = []
         for doc_text, meta, score in zip(docs, metas, scores):
             page_label = f"第 {meta.get('page_or_slide')} 页" if meta.get("doc_type") == "pdf" else f"第 {meta.get('page_or_slide')} 张幻灯片" if meta.get("doc_type") == "pptx" else f"段落 #{meta.get('page_or_slide')}"
 
             final_score = float(score)
+
+            # 目录与纯参考文献列表降权（避免关键词密集的目录/参考文献挤占正文推导与实验证据的 top_k 名额）
+            boilerplate_kind = self._classify_boilerplate_chunk(doc_text, meta.get("section") or "")
+            if (boilerplate_kind == "toc" and not query_wants_toc) or (boilerplate_kind == "references" and not query_wants_refs):
+                final_score -= max(0.28, abs(final_score) * 0.35)
 
             # 3. 开放式学科本体亲和度调整 (Open Academic Ontology Affinity Boost)
             doc_primary = meta.get("primary_discipline", "学术文献")
