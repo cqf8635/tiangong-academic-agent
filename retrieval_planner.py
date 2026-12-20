@@ -74,6 +74,120 @@ class RetrievalCoverage(BaseModel):
     irrelevant_evidence: List[IrrelevantEvidence] = Field(default_factory=list)
 
 
+def _normalize_coverage_payload(raw: Any) -> Dict[str, Any]:
+    """Coerce common LLM JSON schema drift before validating RetrievalCoverage."""
+    if not isinstance(raw, dict):
+        return {"sufficient": False, "summary": str(raw or "").strip()}
+
+    def _to_int_list(value: Any) -> List[int]:
+        if value is None:
+            return []
+        items = value if isinstance(value, list) else [value]
+        out: List[int] = []
+        for item in items:
+            if isinstance(item, bool):
+                continue
+            if isinstance(item, int):
+                out.append(item)
+            elif isinstance(item, str):
+                m = re.search(r"\d+", item)
+                if m:
+                    out.append(int(m.group(0)))
+        return out
+
+    def _to_str_list(value: Any) -> List[str]:
+        if value is None:
+            return []
+        items = value if isinstance(value, list) else [value]
+        out: List[str] = []
+        for item in items:
+            if isinstance(item, str):
+                s = item.strip()
+                if s:
+                    out.append(s)
+            elif isinstance(item, dict):
+                s = str(item.get("text") or item.get("fact") or item.get("reason") or item.get("note") or "").strip()
+                if s:
+                    out.append(s)
+            elif item is not None:
+                s = str(item).strip()
+                if s:
+                    out.append(s)
+        return out
+
+    status_map = {
+        "supported": "supported", "met": "supported", "covered": "supported",
+        "pass": "supported", "sufficient": "supported", "complete": "supported",
+        "partial": "partial", "partially_supported": "partial", "incomplete": "partial",
+        "weak": "partial", "limited": "partial",
+        "missing": "missing", "unsupported": "missing", "not_supported": "missing",
+        "insufficient": "missing", "unmet": "missing", "none": "missing",
+    }
+
+    norm_checks: List[Dict[str, Any]] = []
+    for item in (raw.get("task_checks") if isinstance(raw.get("task_checks"), list) else []):
+        if not isinstance(item, dict):
+            continue
+        req = str(item.get("requirement") or item.get("task") or item.get("description") or "").strip()
+        if not req:
+            continue
+        raw_status = str(item.get("status") or item.get("result") or "missing").strip().lower()
+        norm_checks.append({
+            "requirement": req,
+            "task_ids": _to_int_list(item.get("task_ids")),
+            "status": status_map.get(raw_status, "missing"),
+            "evidence_ids": _to_int_list(item.get("evidence_ids")),
+            "note": str(item.get("note") or item.get("reason") or "").strip(),
+            "supported_facts": _to_str_list(item.get("supported_facts")),
+        })
+
+    norm_gaps: List[Dict[str, Any]] = []
+    for item in (raw.get("gaps") if isinstance(raw.get("gaps"), list) else []):
+        if isinstance(item, str) and item.strip():
+            norm_gaps.append({"query": item.strip()})
+        elif isinstance(item, dict):
+            q = str(item.get("query") or item.get("search_query") or "").strip()
+            if not q:
+                continue
+            norm_gaps.append({
+                "query": q,
+                "rationale": str(item.get("rationale") or item.get("reason") or "").strip(),
+                "sources": _to_str_list(item.get("sources")),
+                "requirement": str(item.get("requirement") or "").strip(),
+                "strategy": str(item.get("strategy") or "").strip(),
+            })
+
+    norm_irrel: List[Dict[str, Any]] = []
+    for item in (raw.get("irrelevant_evidence") if isinstance(raw.get("irrelevant_evidence"), list) else []):
+        if not isinstance(item, dict):
+            continue
+        eid_list = _to_int_list(item.get("evidence_id"))
+        reason = str(item.get("reason") or "").strip()
+        if not eid_list or not reason:
+            continue
+        basis = item.get("basis")
+        norm_irrel.append({
+            "evidence_id": eid_list[0],
+            "reason": reason,
+            "basis": basis if isinstance(basis, list) else [],
+        })
+
+    suff = raw.get("sufficient")
+    if isinstance(suff, str):
+        suff = suff.strip().lower() in {"true", "1", "yes"}
+    else:
+        suff = bool(suff)
+
+    return {
+        "sufficient": suff,
+        "gaps": norm_gaps,
+        "unresolved": _to_str_list(raw.get("unresolved")),
+        "summary": str(raw.get("summary") or "").strip(),
+        "task_checks": norm_checks,
+        "irrelevant_evidence": norm_irrel,
+    }
+
+
 def apply_evidence_relevance(evidence, exclusions, user_query="", visual_context=""):
     """Locate both sides of a proposed mismatch; uncertain exclusions retain data.
 
@@ -266,15 +380,15 @@ def _repair_drifted_citations(text: str, ev_list: List[Dict[str, Any]]) -> str:
     return "\n".join(_repair_line(line) for line in text.splitlines())
 
 
-def renumber_citations_and_evidence(
+def build_citation_renumber_map(
     answer: str,
     evidence: List[Dict[str, Any]] | None = None,
-) -> tuple[str, List[Dict[str, Any]]]:
-    """Repair drifted citations, renumber [n] markers to contiguous 1..K order, and reorder evidence."""
+) -> tuple[str, List[Dict[str, Any]], Dict[int, int]]:
+    """Repair drifted citations, compute a bijective old->new [n] map, and reorder evidence."""
     text = str(answer or "")
     ev_list = [item for item in (evidence or []) if isinstance(item, dict)]
     if not text or not ev_list:
-        return text, list(evidence or [])
+        return text, list(evidence or []), {}
 
     # Protect math blocks so intervals like [0, 1] inside LaTeX are never treated as citations
     math_placeholders: List[str] = []
@@ -309,9 +423,11 @@ def renumber_citations_and_evidence(
     if not cited_order:
         for i, orig_math in enumerate(math_placeholders):
             text = text.replace(f"@@CITE_MATH_{i}@@", orig_math)
-        return text, list(evidence or [])
+        return text, list(evidence or []), {}
 
-    mapping = {old_idx: new_idx for new_idx, old_idx in enumerate(cited_order, 1)}
+    remaining = [i for i in range(1, len(ev_list) + 1) if i not in seen]
+    full_order = cited_order + remaining
+    mapping = {old_idx: new_idx for new_idx, old_idx in enumerate(full_order, 1)}
     renumbered_text = re.sub(
         r"\[(\d+)\](?!\()",
         lambda m: f"[{mapping[int(m.group(1))]}]" if int(m.group(1)) in mapping else m.group(0),
@@ -319,10 +435,86 @@ def renumber_citations_and_evidence(
     )
     for i, orig_math in enumerate(math_placeholders):
         renumbered_text = renumbered_text.replace(f"@@CITE_MATH_{i}@@", orig_math)
-    reordered_evidence = [ev_list[i - 1] for i in cited_order] + [
-        ev_list[i - 1] for i in range(1, len(ev_list) + 1) if i not in seen
-    ]
+    reordered_evidence = [ev_list[i - 1] for i in full_order]
+    return renumbered_text, reordered_evidence, mapping
+
+
+def renumber_citations_and_evidence(
+    answer: str,
+    evidence: List[Dict[str, Any]] | None = None,
+) -> tuple[str, List[Dict[str, Any]]]:
+    """Repair drifted citations, renumber [n] markers to contiguous 1..K order, and reorder evidence."""
+    renumbered_text, reordered_evidence, _ = build_citation_renumber_map(answer, evidence)
     return renumbered_text, reordered_evidence
+
+
+def remap_citations_in_text(text: str, mapping: Dict[int, int]) -> str:
+    """Remap [n] citation brackets in prose using a precomputed old->new index map."""
+    if not text or not mapping:
+        return text
+    math_placeholders: List[str] = []
+
+    def _stash_math(m: re.Match[str]) -> str:
+        tok = f"@@REMAP_MATH_{len(math_placeholders)}@@"
+        math_placeholders.append(m.group(0))
+        return tok
+
+    work = re.sub(r"\$\$[\s\S]*?\$\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|(?<!\\)\$[^\$\n]+?(?<!\\)\$", _stash_math, text)
+    work = re.sub(
+        r"\[(\d+)\](?!\()",
+        lambda m: f"[{mapping[int(m.group(1))]}]" if int(m.group(1)) in mapping else m.group(0),
+        work,
+    )
+    for i, orig_math in enumerate(math_placeholders):
+        work = work.replace(f"@@REMAP_MATH_{i}@@", orig_math)
+    return work
+
+
+def remap_review_citations(obj: Any, mapping: Dict[int, int]) -> Any:
+    """Remap citation [n] references inside review_verdict / review_checks without touching task/check IDs."""
+    if not mapping or obj is None:
+        return obj
+    if isinstance(obj, str):
+        return remap_citations_in_text(obj, mapping)
+    if isinstance(obj, list):
+        return [remap_review_citations(item, mapping) for item in obj]
+    if isinstance(obj, dict):
+        out: Dict[str, Any] = {}
+        for k, v in obj.items():
+            if k in {"task_ids", "check_ids", "stage", "verdict", "evidence_status", "severity", "kind", "check_id", "needs_revision", "basis"}:
+                out[k] = v
+            elif k == "evidence_id" and isinstance(v, int):
+                out[k] = mapping.get(v, v)
+            elif k == "evidence_ids" and isinstance(v, list):
+                out[k] = [mapping.get(x, x) if isinstance(x, int) else x for x in v]
+            else:
+                out[k] = remap_review_citations(v, mapping)
+        return out
+    return obj
+
+
+def remap_evidence_slate_markdown(slate: str | None, mapping: Dict[int, int]) -> str | None:
+    """Remap [n] markers in synthesized_evidence_slate and re-sort its markdown evidence table rows."""
+    if not slate or not mapping or not isinstance(slate, str):
+        return slate
+    remapped = remap_citations_in_text(slate, mapping)
+    lines = remapped.splitlines()
+    out_lines: List[str] = []
+    i = 0
+    row_re = re.compile(r"^\|\s*\[(\d+)\]\s*\|")
+    while i < len(lines):
+        if row_re.match(lines[i]):
+            block: List[tuple[int, str]] = []
+            while i < len(lines) and row_re.match(lines[i]):
+                idx = int(row_re.match(lines[i]).group(1))
+                block.append((idx, lines[i]))
+                i += 1
+            block.sort(key=lambda pair: pair[0])
+            out_lines.extend(line for _, line in block)
+        else:
+            out_lines.append(lines[i])
+            i += 1
+    return "\n".join(out_lines)
 
 
 def finalize_answer_markdown(
@@ -796,10 +988,11 @@ class RetrievalPlannerAgent:
                 + TASK_COVERAGE_GUIDANCE + "\n" + EVIDENCE_GUIDANCE
             ),
         }
-        coverage = RetrievalCoverage(**self._chat_json([
+        raw_coverage = self._chat_json([
             {"role": "system", "content": "你是学术检索证据覆盖度评估专家。请严格基于已检出资料与学科理论边界进行评估，统一使用中文说明，绝不捏造事实。"},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
-        ]))
+        ])
+        coverage = RetrievalCoverage(**_normalize_coverage_payload(raw_coverage))
         inspected_evidence = apply_evidence_relevance(evidence, coverage.irrelevant_evidence,
             request_text, (intent.get("shared_task") or {}).get("visual_context", ""))
         available_ids = {idx for idx, item in enumerate(evidence, 1) if isinstance(item, dict)

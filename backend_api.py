@@ -847,14 +847,22 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
         audio_url = f"/api/audio/{audio_name}"
 
     from document_rag_engine import extract_answer_mindmap
-    from retrieval_planner import finalize_answer_markdown, renumber_citations_and_evidence
+    from retrieval_planner import (
+        build_citation_renumber_map,
+        finalize_answer_markdown,
+        remap_evidence_slate_markdown,
+        remap_review_citations,
+    )
     _raw_evidence = result_state.get("retrieved_evidence") or []
     _raw_candidates = result_state.get("recent_paper_candidates") or []
-    _renumbered_ans, _ordered_evidence = renumber_citations_and_evidence(
+    _renumbered_ans, _ordered_evidence, _cite_mapping = build_citation_renumber_map(
         result_state.get("final_answer", ""),
         _raw_evidence,
     )
     _ordered_evidence = [_normalize_evidence_record(item) for item in _ordered_evidence]
+    _remapped_slate = remap_evidence_slate_markdown(result_state.get("synthesized_evidence_slate"), _cite_mapping)
+    _remapped_review_verdict = remap_review_citations(result_state.get("review_verdict"), _cite_mapping)
+    _remapped_review_checks = remap_review_citations(result_state.get("review_checks", []), _cite_mapping)
     _sync_snapshot = [
         dict(item) for item in (_ordered_evidence if any(item.get("text") or item.get("summary") for item in _ordered_evidence if isinstance(item, dict)) else _raw_candidates)
         if isinstance(item, dict)
@@ -889,10 +897,10 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
         mindmap_markdown=mindmap_md,
         audio_url=audio_url,
         agent_dialogue_history=result_state.get("agent_dialogue_history", []),
-        synthesized_evidence_slate=result_state.get("synthesized_evidence_slate"),
+        synthesized_evidence_slate=_remapped_slate,
         dialectical_notes=result_state.get("dialectical_notes") or result_state.get("peer_review_notes"),
-        review_verdict=result_state.get("review_verdict"),
-        review_checks=result_state.get("review_checks", []),
+        review_verdict=_remapped_review_verdict,
+        review_checks=_remapped_review_checks,
         review_notice=result_state.get("review_notice"),
         review_retrieval_log=result_state.get("review_retrieval_log", []),
         retrieval_plan=result_state.get("retrieval_plan"),
@@ -945,12 +953,12 @@ def _execute_chat_workflow_locked(req: ChatRequest) -> Dict[str, Any]:
         "active_doc": result_state.get("active_doc") or active_doc,
         "matched_topic": matched_topic,
         "pending_action": result_state.get("pending_action"),
-        "synthesized_evidence_slate": result_state.get("synthesized_evidence_slate"),
+        "synthesized_evidence_slate": _remapped_slate,
         "dialectical_notes": result_state.get("dialectical_notes") or result_state.get("peer_review_notes"),
         "reflection_notes": result_state.get("reflection_notes"),
         "peer_review_notes": result_state.get("peer_review_notes"),
-        "review_verdict": result_state.get("review_verdict"),
-        "review_checks": result_state.get("review_checks", []),
+        "review_verdict": _remapped_review_verdict,
+        "review_checks": _remapped_review_checks,
         "review_notice": result_state.get("review_notice"),
         "review_retrieval_log": result_state.get("review_retrieval_log", []),
         "review_scores_round1": result_state.get("review_scores_round1"),

@@ -794,9 +794,12 @@ def intent_routing_node(state: MasterAgentState) -> Dict[str, Any]:
                         retrieval_coverage["unresolved"].extend(g.rationale or g.query for g in assessment.gaps)
                         break
             except Exception as exc:
+                err_detail = str(exc).replace("\n", " ").strip()[:160]
+                err_label = f"{type(exc).__name__}: {err_detail}" if err_detail else type(exc).__name__
+                print(f"⚠️ [RetrievalCoverage] 覆盖度评估异常: {err_label}")
                 retrieval_coverage = {"status": "assessment_unavailable",
                     "rounds": len([r for r in search_history if r["stage"] == "gap"]),
-                    "unresolved": [f"检索覆盖度评估失败：{type(exc).__name__}"], "search_history": search_history}
+                    "unresolved": [f"检索覆盖度评估失败：{err_label}"], "search_history": search_history}
 
         print(f"✅ [MasterRouter] 检索阶段结束: {len(evidence_chunks)} 项证据；覆盖状态={retrieval_coverage['status']}，转入回答")
 
