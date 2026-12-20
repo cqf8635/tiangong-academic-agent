@@ -48,7 +48,7 @@ load_dotenv(ENV_PATH)
 
 ARXIV_API_URL = "https://export.arxiv.org/api/query"
 ATOM_NS = "http://www.w3.org/2005/Atom"
-ARXIV_REQUEST_TIMEOUT = float(os.getenv("ARXIV_REQUEST_TIMEOUT", "8"))
+ARXIV_REQUEST_TIMEOUT = float(os.getenv("ARXIV_REQUEST_TIMEOUT", "12"))
 ARXIV_MAX_RETRIES = int(os.getenv("ARXIV_MAX_RETRIES", "1"))
 ARXIV_MIN_INTERVAL = float(os.getenv("ARXIV_MIN_INTERVAL", "3.2"))
 ARXIV_RATE_LIMIT_COOLDOWN = float(os.getenv("ARXIV_RATE_LIMIT_COOLDOWN", "900"))
@@ -59,8 +59,8 @@ _ARXIV_CACHE: "OrderedDict[tuple[str, int], tuple[float, List['ArxivPaper']]]" =
 _ARXIV_CACHE_LOCK = threading.Lock()
 _S2_COOLDOWN_UNTIL = 0.0
 _S2_LOCK = threading.Lock()
-ACADEMIC_SEARCH_BUDGET = max(0.1, float(os.getenv("ACADEMIC_SEARCH_BUDGET", "18")))
-ACADEMIC_SEARCH_CACHE_TTL = max(0.0, float(os.getenv("ACADEMIC_SEARCH_CACHE_TTL", "300")))
+ACADEMIC_SEARCH_BUDGET = max(0.1, float(os.getenv("ACADEMIC_SEARCH_BUDGET", "24")))
+ACADEMIC_SEARCH_CACHE_TTL = max(0.0, float(os.getenv("ACADEMIC_SEARCH_CACHE_TTL", "1800")))
 ACADEMIC_EMPTY_CACHE_TTL = 30.0
 ACADEMIC_SEARCH_CACHE_MAX = 256
 _SEARCH_CONTEXT = threading.local()
@@ -2135,15 +2135,117 @@ class OnlinePaperSearchAgent:
                          "semanticscholar": "semanticscholar_papers", "dblp": "dblp_papers", "github": "github_repos"}
         result = {key: [p.model_dump() for p in records_by_source.get(source, [])]
                   for source, key in paper_sources.items()}
+        if (
+            not result["arxiv_papers"]
+            and source_errors.get("arxiv")
+            and not source_errors.get("openalex")
+        ):
+            fallback_query = (english_query or query or "").strip()
+            if fallback_query:
+                try:
+                    fb_items = self._search_openalex_arxiv_preprints(
+                        fallback_query,
+                        max_results=8,
+                        time_constraint=time_constraint,
+                    )
+                    if fb_items:
+                        seen_ids = {
+                            str(p.get("doi") or p.get("id") or p.get("title") or "").strip().casefold()
+                            for p in result["openalex_papers"]
+                        }
+                        added_fb = 0
+                        for item in fb_items:
+                            item_dict = item.model_dump()
+                            key_id = str(item_dict.get("doi") or item_dict.get("id") or item_dict.get("title") or "").strip().casefold()
+                            if key_id and key_id not in seen_ids:
+                                seen_ids.add(key_id)
+                                result["openalex_papers"].append(item_dict)
+                                added_fb += 1
+                        if added_fb:
+                            source_errors["arxiv_fallback"] = f"openalex_arxiv_index:{added_fb}"
+                            print(f"🔄 [MultiSourceSearch] arXiv 暂不可用，已通过 OpenAlex arXiv 索引补充 {added_fb} 篇预印本")
+                except Exception as fb_exc:
+                    print(f"ℹ️ [MultiSourceSearch] OpenAlex arXiv 索引补充跳过: {fb_exc}")
         result.update({"web_results": records_by_source.get("web", []),
                        "datasets": records_by_source.get("datasets", []),
                        "source_errors": source_errors, "source_cache_hits": cache_hits,
                        "search_elapsed_seconds": round(time.monotonic() - started, 3),
                        "search_budget_seconds": ACADEMIC_SEARCH_BUDGET,
-                       "total_found": sum(len(records) for records in records_by_source.values())})
-        counts = {source: len(records) for source, records in records_by_source.items()}
+                       "total_found": sum(len(result[key]) for key in paper_sources.values())
+                                      + len(records_by_source.get("web", []))
+                                      + len(records_by_source.get("datasets", []))})
+        counts = {source: len(result[key]) for source, key in paper_sources.items()}
         print(f"📊 [MultiSourceSearch] 实际返回={counts}；来源异常={source_errors}；缓存命中={cache_hits}")
         return result
+
+    def _search_openalex_arxiv_preprints(
+        self,
+        query: str,
+        max_results: int = 8,
+        time_constraint: Optional[Dict[str, Any]] = None,
+    ) -> List[AcademicResource]:
+        """Supplement arXiv outages via OpenAlex's documented arXiv source index (S4306400194)."""
+        mailto = os.getenv("OPENALEX_MAILTO", "").strip() or "yunshan_scholar@research-institute.org"
+        filters = ["primary_location.source.id:S4306400194", "has_abstract:true"]
+        tc = resolve_retrieval_time_constraint(time_constraint)
+        date_bounds = retrieval_date_bounds(tc)
+        if date_bounds and tc.get("start_date") and tc.get("end_date"):
+            filters.append(f"from_publication_date:{date_bounds[0]},to_publication_date:{date_bounds[1]}")
+        elif date_bounds:
+            start_y = int(tc["start_year"])
+            end_y = int(tc.get("end_year") or start_y)
+            filters.append(f"publication_year:{start_y}" if start_y == end_y else f"publication_year:{start_y}-{end_y}")
+        params: Dict[str, Any] = {
+            "search": query.strip()[:200],
+            "filter": ",".join(filters),
+            "per-page": max(1, min(int(max_results or 8), 20)),
+            "mailto": mailto,
+        }
+        url = f"https://api.openalex.org/works?{urllib.parse.urlencode(params)}"
+        req = urllib.request.Request(url, headers={"User-Agent": f"YunshanScholar/2.0 (mailto:{mailto})"})
+        with urllib.request.urlopen(req, timeout=8) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        out: List[AcademicResource] = []
+        for it in data.get("results") or []:
+            title = (it.get("title") or "").strip()
+            if not title:
+                continue
+            doi = it.get("doi") or ""
+            cited = it.get("cited_by_count", 0)
+            year = it.get("publication_year")
+            authors = [
+                a.get("author", {}).get("display_name", "")
+                for a in (it.get("authorships") or [])
+                if a.get("author", {}).get("display_name")
+            ]
+            best_oa = it.get("best_oa_location") or {}
+            pdf_url = best_oa.get("pdf_url") or doi or str(it.get("id", ""))
+            positions: Dict[int, str] = {}
+            for word, offsets in (it.get("abstract_inverted_index") or {}).items():
+                if isinstance(offsets, list):
+                    for offset in offsets:
+                        if type(offset) is int and offset >= 0:
+                            positions[offset] = word
+            abstract = " ".join(str(positions[idx]) for idx in sorted(positions))
+            summary = f"来源: 《arXiv (via OpenAlex 索引)》 | 被引: {cited} 次 | DOI: {doi}"
+            if abstract:
+                summary = abstract + "\n\n" + summary
+            out.append(AcademicResource(
+                id=doi or str(it.get("id", title)),
+                title=title,
+                authors=authors[:4],
+                year=year,
+                source="openalex",
+                published_at=it.get("publication_date"),
+                evidence_level="abstract" if abstract else "bibliographic_metadata",
+                content_scope="indexed abstract" if abstract else "bibliographic record only",
+                summary=summary,
+                url=pdf_url,
+                doi=doi,
+                citation_count=cited,
+                venue="arXiv (via OpenAlex)",
+            ))
+        return out
 
     def _parse_atom_feed(self, xml_bytes: bytes) -> List[ArxivPaper]:
         from academic_taxonomy import get_subcategory_meta
