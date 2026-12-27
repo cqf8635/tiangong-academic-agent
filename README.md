@@ -202,3 +202,5 @@ PYTHONPATH=. pytest -q tests/test_arxiv_resilience.py tests/test_retrieval_plann
 ## 📄 License / 开源协议
 
 This project is licensed under the **Apache License 2.0** - see the [LICENSE](LICENSE) file for details.
+
+**AI / Crawler Policy**: Anthropic / Claude crawlers, automated fetching, indexing, access, and training on this repository are explicitly prohibited. See [AI_POLICY.md](AI_POLICY.md) and [robots.txt](robots.txt).
